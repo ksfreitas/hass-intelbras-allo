@@ -135,10 +135,10 @@ class AlloPush:
 
         def on_connect(
             client: mqtt.Client,
-            userdata: Any,
-            flags: mqtt.ConnectFlags,
+            _userdata: Any,
+            _flags: mqtt.ConnectFlags,
             reason_code: mqtt.ReasonCode,
-            properties: mqtt.Properties | None,
+            _properties: mqtt.Properties | None,
         ) -> None:
             if reason_code.is_failure:
                 _LOGGER.warning("Live notifications refused: %s", reason_code)
@@ -148,7 +148,7 @@ class AlloPush:
                 _LOGGER.debug("Subscribed to live notifications")
 
         def on_message(
-            client: mqtt.Client, userdata: Any, message: mqtt.MQTTMessage
+            _client: mqtt.Client, _userdata: Any, message: mqtt.MQTTMessage
         ) -> None:
             loop.call_soon_threadsafe(self._handle_message, message.payload)
 
