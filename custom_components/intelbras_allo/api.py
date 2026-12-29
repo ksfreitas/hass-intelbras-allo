@@ -8,16 +8,29 @@ import hashlib
 import hmac
 import json
 import logging
+import random
 import time
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote, urlencode
 
 import aiohttp
+from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from .const import (
     APP_VER,
     APP_VER_CODE,
     AUTH_ERROR_CODES,
+    CA_KEY,
+    CA_SECRET,
+    DEFAULT_COUNTRY_CODE,
+    DEFAULT_PHONE_CODE,
+    LOGIN_OK_CODE,
+    PARTNER_ID,
+    PASSWORD_IV,
+    PASSWORD_KEY,
+    REDIRECT_HOST,
     REQUEST_TIMEOUT,
     SOURCE_APP,
     SUCCESS_CODES,
@@ -36,6 +49,164 @@ class AlloError(Exception):
 
 class AlloAuthError(AlloError):
     """The user id or token was rejected by the cloud."""
+
+
+@dataclass(frozen=True)
+class AlloSession:
+    """Result of a successful e-mail and password login."""
+
+    host: str
+    user_id: str
+    user_token: str
+
+
+def _encrypt(cipher: Cipher, data: bytes, block: int) -> str:
+    pad = block - len(data) % block
+    encryptor = cipher.encryptor()
+    out = encryptor.update(data + bytes([pad]) * pad) + encryptor.finalize()
+    return base64.b64encode(out).decode()
+
+
+def encrypt_password(password: str) -> str:
+    """Encrypt the password the way the app does (3DES-CBC, fixed key)."""
+    cipher = Cipher(TripleDES(PASSWORD_KEY), modes.CBC(PASSWORD_IV))
+    return _encrypt(cipher, password.encode(), 8)
+
+
+def encrypt_account(path: str, account: str, timestamp: str) -> str:
+    """Encrypt the e-mail the way the app does (AES-CBC, key derived from the path)."""
+    key = base64.b64encode(f"{path}{PARTNER_ID}{timestamp}".encode())[:16]
+    cipher = Cipher(algorithms.AES(key), modes.CBC(key))
+    return _encrypt(cipher, account.encode(), 16)
+
+
+def _sign(key: str, message: str) -> str:
+    return base64.b64encode(
+        hmac.new(key.encode(), message.encode(), hashlib.sha1).digest()
+    ).decode()
+
+
+def _ca_headers(path: str, key: str, secret: str) -> dict[str, str]:
+    """Build the X-Ca-* headers that sign one request path."""
+    timestamp = str(int(time.time() * 1000))
+    nonce = str(random.randint(100000, 999999))
+    message = (
+        f"api=/ppstrongs/{path}|X-Ca-Key={key}"
+        f"|X-Ca-Timestamp={timestamp}|X-Ca-Nonce={nonce}"
+    )
+    return {
+        "X-Ca-Timestamp": timestamp,
+        "X-Ca-Key": key,
+        "X-Ca-Nonce": nonce,
+        "X-Ca-Sign": _sign(secret, message),
+        "user-agent": "ha-intelbras-allo",
+    }
+
+
+async def _request_json(
+    session: aiohttp.ClientSession, method: str, url: str, **kwargs: Any
+) -> dict[str, Any]:
+    try:
+        async with asyncio.timeout(REQUEST_TIMEOUT):
+            async with session.request(method, url, **kwargs) as resp:
+                text = await resp.text()
+    except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+        raise AlloError(f"Cloud request failed: {type(err).__name__}") from err
+    try:
+        parsed = json.loads(text)
+    except ValueError as err:
+        raise AlloError("Unexpected cloud response") from err
+    if not isinstance(parsed, dict):
+        raise AlloError("Unexpected cloud response")
+    return parsed
+
+
+async def async_login(
+    session: aiohttp.ClientSession,
+    email: str,
+    password: str,
+    country_code: str = DEFAULT_COUNTRY_CODE,
+    phone_code: str = DEFAULT_PHONE_CODE,
+) -> AlloSession:
+    """Find the account's region and log in with e-mail and password."""
+    timestamp = str(int(time.time() * 1000))
+    path = "/ppstrongs/redirect"
+    query = {
+        "phoneType": "a",
+        "sourceApp": SOURCE_APP,
+        "appVer": APP_VER,
+        "appVerCode": APP_VER_CODE,
+        "localTime": timestamp,
+        "t": timestamp,
+        "lngType": "en",
+        "countryCode": country_code,
+        "userAccount": encrypt_account(path, email, timestamp),
+        "phoneCode": phone_code,
+        "partnerId": PARTNER_ID,
+        "nonce": str(random.randint(10000000, 99999999)),
+        "sign": hashlib.md5(
+            f"GET|{path}|{timestamp}|apis.meari.com.cn".encode()
+        ).hexdigest(),
+    }
+    redirect = await _request_json(
+        session,
+        "GET",
+        f"https://{REDIRECT_HOST}{path}?{urlencode(query)}",
+        headers=_ca_headers(path, CA_KEY, CA_SECRET),
+    )
+    result = redirect.get("result")
+    server = result.get("apiServer") if isinstance(result, dict) else None
+    if not server:
+        raise AlloError(
+            f"Region lookup failed (code {redirect.get('resultCode')})"
+        )
+    host = str(server).removeprefix("https://").strip("/")
+
+    timestamp = str(int(time.time() * 1000))
+    path = "/meari/app/login"
+    body = {
+        "phoneType": "a",
+        "sourceApp": SOURCE_APP,
+        "appVer": APP_VER,
+        "iotType": "4",
+        "equipmentNo": " ",
+        "appVerCode": APP_VER_CODE,
+        "localTime": timestamp,
+        "password": encrypt_password(password),
+        "t": timestamp,
+        "lngType": "en",
+        "countryCode": country_code,
+        "userAccount": encrypt_account(path, email, timestamp),
+        "encryStatus": "1",
+        "phoneCode": phone_code,
+    }
+    parsed = await _request_json(
+        session,
+        "POST",
+        f"https://{host}{path}",
+        headers=_ca_headers(path, CA_KEY, CA_SECRET),
+        data=body,
+    )
+    code = str(parsed.get("resultCode", ""))
+    if code != LOGIN_OK_CODE:
+        raise AlloAuthError(f"Login rejected (code {code})")
+    result = parsed.get("result")
+    if not isinstance(result, dict) or not result.get("userToken"):
+        raise AlloError("Login answer has no token")
+    return AlloSession(host, str(result.get("userID", "")), str(result["userToken"]))
+
+
+def _find_devices(node: Any, found: dict[str, str]) -> None:
+    """Collect every serial number (and name) in a device-list answer."""
+    if isinstance(node, dict):
+        if node.get("snNum"):
+            sn = str(node["snNum"])
+            found[sn] = str(node.get("deviceName") or sn)
+        for value in node.values():
+            _find_devices(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _find_devices(value, found)
 
 
 class MeariAlloClient:
@@ -94,6 +265,64 @@ class MeariAlloClient:
         if code in AUTH_ERROR_CODES:
             raise AlloAuthError(f"Token rejected by cloud (code {code})")
         return code
+
+    async def _async_signed(
+        self, method: str, path: str, extra: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        """Call an account endpoint signed with the user token."""
+        _, params = self._auth()
+        params.pop("userToken", None)
+        params.update(extra or {})
+        params["signature"] = _sign(
+            self._user_token,
+            "&".join(f"{key}={params[key]}" for key in sorted(params)),
+        )
+        headers = _ca_headers(path, self._user_token, self._user_token)
+        url = f"https://{self._host}{path}"
+        if method == "GET":
+            return await _request_json(
+                self._session, method, f"{url}?{urlencode(params)}", headers=headers
+            )
+        return await _request_json(
+            self._session, method, url, headers=headers, data=params
+        )
+
+    async def async_list_devices(self) -> dict[str, str]:
+        """Return {serial number: name} for the devices the account can see."""
+        found: dict[str, str] = {}
+        calls = (
+            ("GET", "/v1/app/home/list", None),
+            ("POST", "/v1/app/device/info/get", {"funSwitch": "1"}),
+            ("POST", "/ppstrongs/getDevice.action", None),
+        )
+        homes: list[str] = []
+        for method, path, extra in calls:
+            try:
+                parsed = await self._async_signed(method, path, extra)
+            except AlloError as err:
+                _LOGGER.debug("Device list %s failed: %s", path, err)
+                continue
+            _LOGGER.debug("Device list %s: code %s", path, parsed.get("resultCode"))
+            _find_devices(parsed, found)
+            result = parsed.get("result")
+            if isinstance(result, dict) and isinstance(result.get("homes"), list):
+                homes = [
+                    str(home["homeID"])
+                    for home in result["homes"]
+                    if isinstance(home, dict) and home.get("homeID")
+                ]
+        for home_id in homes:
+            try:
+                parsed = await self._async_signed(
+                    "GET",
+                    "/v1/app/home/join/device/list",
+                    {"homeID": home_id, "funSwitch": "1"},
+                )
+            except AlloError as err:
+                _LOGGER.debug("Home device list failed: %s", err)
+                continue
+            _find_devices(parsed, found)
+        return found
 
     async def async_get_shadow(self, sn: str) -> dict[str, Any]:
         """Return the device shadow as a map of DP code (str) to value."""

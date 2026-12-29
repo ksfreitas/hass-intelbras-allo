@@ -19,9 +19,24 @@ CONF_SN: Final = "sn"
 DEFAULT_API_HOST: Final = "apis-us-west.cloudedge360.com"
 
 # App identification sent in the signed-token payload.
-APP_VER: Final = "2.4.6"
-APP_VER_CODE: Final = "89"
+APP_VER: Final = "5.1.5"
+APP_VER_CODE: Final = "515"
 SOURCE_APP: Final = "38"
+PARTNER_ID: Final = "38"
+
+# Login. These are the public keys shipped inside the mobile app, not user secrets.
+REDIRECT_HOST: Final = "apis.cloudedge360.com"
+CA_KEY: Final = "bc29be30292a4309877807e101afbd51"
+CA_SECRET: Final = "35a69fd1-6527-4566-b190-921f9a651488"
+PASSWORD_KEY: Final = b"123456781234567812345678"  # 3DES-CBC
+PASSWORD_IV: Final = b"01234567"
+LOGIN_OK_CODE: Final = "1001"
+
+CONF_EMAIL_ADDRESS: Final = "email"
+CONF_COUNTRY_CODE: Final = "country_code"
+CONF_PHONE_CODE: Final = "phone_code"
+DEFAULT_COUNTRY_CODE: Final = "BR"
+DEFAULT_PHONE_CODE: Final = "55"
 
 SCAN_INTERVAL: Final = timedelta(seconds=30)
 REQUEST_TIMEOUT: Final = 20

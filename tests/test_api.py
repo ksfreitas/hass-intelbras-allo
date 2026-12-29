@@ -6,7 +6,13 @@ import hmac
 import json
 import unittest
 
-from custom_components.intelbras_allo.api import _JWT_HEADER, MeariAlloClient
+from custom_components.intelbras_allo.api import (
+    _JWT_HEADER,
+    MeariAlloClient,
+    _find_devices,
+    encrypt_account,
+    encrypt_password,
+)
 
 
 class TestAuth(unittest.TestCase):
@@ -42,6 +48,26 @@ class TestAuth(unittest.TestCase):
         _, second = self.client._auth()
         self.assertIn("t", first)
         self.assertGreaterEqual(int(second["t"]), int(first["t"]))
+
+
+class TestLoginHelpers(unittest.TestCase):
+    """The app's password and account encryption, and device-list parsing."""
+
+    def test_password_is_3des_cbc(self) -> None:
+        self.assertEqual(encrypt_password("test1234"), "o4J/DTsdUP5rxwe5zVCwZg==")
+
+    def test_account_key_depends_only_on_path(self) -> None:
+        first = encrypt_account("/meari/app/login", "a@example.com", "1")
+        second = encrypt_account("/meari/app/login", "a@example.com", "2")
+        self.assertEqual(first, second)
+
+    def test_find_devices_walks_nested_answers(self) -> None:
+        found: dict[str, str] = {}
+        _find_devices(
+            {"result": {"doorbell": [{"snNum": "sn1", "deviceName": "Gate"}], "x": [{"snNum": "sn2"}]}},
+            found,
+        )
+        self.assertEqual(found, {"sn1": "Gate", "sn2": "sn2"})
 
 
 if __name__ == "__main__":

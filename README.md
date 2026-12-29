@@ -20,28 +20,25 @@ Planned for later releases (they need a different channel than the one used here
 
 - **Live video / RTSP** for the DVR and a Home Assistant camera.
 - **Doorbell press (ring) events** in real time.
-- **E-mail/password login** so setup does not need a token.
 
 ## Supported device
 
 Intelbras Allo video doorbells on the Allo app (Meari / CloudEdge / `ppstrong`
 platform). It was developed against an Allo doorbell reporting firmware `4.0.7`.
 
-## How it authenticates
+## Sign in
 
-The integration uses your account's long-lived cloud token directly, so there is
-no password stored or sent on each request. You provide four values once:
+Add the integration and sign in with the e-mail and password of your Allo app
+account. Home Assistant finds the region, signs in the same way the app does and
+lists your devices. If none is listed, it asks for the serial number (SN).
 
-| Field | What it is |
-| --- | --- |
-| User ID | Numeric id of your Allo account. |
-| User token | The account token (a long `uuid-...` string). |
-| Device serial number (SN) | The doorbell SN, e.g. `ppscXXXXXXXXXXXX`. |
-| Cloud server host | Your region's API host (default `apis-us-west.cloudedge360.com`). |
+The password is not stored: only the account token is kept, and each request is
+signed with it. If the cloud stops accepting the token, Home Assistant asks for
+the password again.
 
-These can be read once from the app's network traffic (for example with a TLS
-proxy such as mitmproxy, or from a known-good request). A friendlier
-e-mail/password login is on the roadmap.
+The cloud may allow only one session per account. To keep your phone signed in,
+create a second Allo account, share the doorbell with it and use that account
+here.
 
 ## Installation
 
