@@ -1,10 +1,14 @@
 """Unit tests for the Allo cloud client signing (no Home Assistant needed)."""
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import json
 import unittest
+from datetime import datetime
+from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qsl, urlsplit
 
 from custom_components.intelbras_allo.api import (
     _JWT_HEADER,
@@ -13,6 +17,8 @@ from custom_components.intelbras_allo.api import (
     encrypt_account,
     encrypt_password,
 )
+
+API_MODULE = "custom_components.intelbras_allo.api"
 
 
 class TestAuth(unittest.TestCase):
@@ -48,6 +54,58 @@ class TestAuth(unittest.TestCase):
         _, second = self.client._auth()
         self.assertIn("t", first)
         self.assertGreaterEqual(int(second["t"]), int(first["t"]))
+
+
+class TestSignedCalls(unittest.TestCase):
+    """Signed account calls must carry the signing fields and a valid signature."""
+
+    def setUp(self) -> None:
+        self.client = MeariAlloClient(
+            None, "apis-us-west.cloudedge360.com", "1001", "tok-secret-123"
+        )
+
+    def _sent_params(self, method: str, extra: dict[str, str]) -> dict[str, str]:
+        """Run one signed call with HTTP mocked and return the parameters sent."""
+        fake = AsyncMock(return_value={"resultCode": "1000"})
+        with patch(f"{API_MODULE}._request_json", fake):
+            asyncio.run(self.client._async_signed(method, "/v1/app/home/list", extra))
+        args, kwargs = fake.call_args
+        if method == "GET":
+            return dict(parse_qsl(urlsplit(args[2]).query))
+        return dict(kwargs["data"])
+
+    def test_signed_call_has_signing_fields(self) -> None:
+        sent = self._sent_params("POST", {"homeID": "home-1", "funSwitch": "1"})
+        self.assertEqual(sent["homeID"], "home-1")
+        self.assertEqual(sent["lngType"], "en")
+        self.assertEqual(sent["signatureMethod"], "HMAC-SHA1")
+        self.assertEqual(sent["signatureVersion"], "1.0")
+        self.assertEqual(sent["signatureNonce"], sent["t"])
+        self.assertRegex(
+            sent["timestamp"],
+            r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}GMT[+-]\d{2}:00$",
+        )
+        # The timestamp must be the local clock time of t, with t's milliseconds.
+        moment = datetime.fromtimestamp(int(sent["t"]) / 1000)
+        self.assertEqual(
+            sent["timestamp"][:23],
+            f"{moment:%Y-%m-%dT%H:%M:%S}.{int(sent['t']) % 1000:03d}",
+        )
+
+    def test_signed_get_carries_the_same_fields(self) -> None:
+        sent = self._sent_params("GET", {"homeID": "home-1"})
+        self.assertEqual(sent["signatureNonce"], sent["t"])
+        self.assertEqual(sent["lngType"], "en")
+        self.assertIn("signature", sent)
+
+    def test_signature_is_hmac_over_sorted_params(self) -> None:
+        sent = self._sent_params("POST", {"homeID": "home-1", "funSwitch": "1"})
+        signature = sent.pop("signature")
+        message = "&".join(f"{key}={sent[key]}" for key in sorted(sent))
+        expected = base64.b64encode(
+            hmac.new(b"tok-secret-123", message.encode(), hashlib.sha1).digest()
+        ).decode()
+        self.assertEqual(signature, expected)
 
 
 class TestLoginHelpers(unittest.TestCase):

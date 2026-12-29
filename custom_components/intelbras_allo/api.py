@@ -11,6 +11,7 @@ import logging
 import random
 import time
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -84,6 +85,22 @@ def _sign(key: str, message: str) -> str:
     return base64.b64encode(
         hmac.new(key.encode(), message.encode(), hashlib.sha1).digest()
     ).decode()
+
+
+def _signed_timestamp(ms: int) -> str:
+    """Format an epoch in milliseconds as the cloud's signed-call timestamp.
+
+    The app sends local time with a whole-hour offset, for example
+    2026-01-02T03:04:05.006GMT-03:00.
+    """
+    moment = datetime.fromtimestamp(ms / 1000).astimezone()
+    seconds = int((moment.utcoffset() or timedelta(0)).total_seconds())
+    sign = "+" if seconds >= 0 else "-"
+    hours = abs(seconds) // 3600
+    return (
+        f"{moment.strftime('%Y-%m-%dT%H:%M:%S')}.{moment.microsecond // 1000:03d}"
+        f"GMT{sign}{hours:02d}:00"
+    )
 
 
 def _ca_headers(path: str, key: str, secret: str) -> dict[str, str]:
@@ -273,6 +290,11 @@ class MeariAlloClient:
         _, params = self._auth()
         params.pop("userToken", None)
         params.update(extra or {})
+        params["lngType"] = "en"
+        params["signatureMethod"] = "HMAC-SHA1"
+        params["signatureVersion"] = "1.0"
+        params["signatureNonce"] = params["t"]
+        params["timestamp"] = _signed_timestamp(int(params["t"]))
         params["signature"] = _sign(
             self._user_token,
             "&".join(f"{key}={params[key]}" for key in sorted(params)),
