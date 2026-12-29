@@ -4,13 +4,25 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import logging
+import secrets
 from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+    OptionsFlowWithReload,
+)
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -28,13 +40,23 @@ from .const import (
     CONF_COUNTRY_CODE,
     CONF_EMAIL_ADDRESS,
     CONF_PHONE_CODE,
+    CONF_RTSP_EXPOSE,
+    CONF_RTSP_PASSWORD,
+    CONF_RTSP_PORT,
+    CONF_RTSP_USERNAME,
     CONF_SN,
     CONF_USER_ID,
     CONF_USER_TOKEN,
     DEFAULT_COUNTRY_CODE,
     DEFAULT_NAME,
     DEFAULT_PHONE_CODE,
+    DEFAULT_RTSP_EXPOSE,
+    DEFAULT_RTSP_PORT,
+    DEFAULT_RTSP_USERNAME,
     DOMAIN,
+    RTSP_PORT_MAX,
+    RTSP_PORT_MIN,
+    RTSP_URL_HINT,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -213,5 +235,83 @@ class AlloConfigFlow(ConfigFlow, domain=DOMAIN):
                 {vol.Required(CONF_PASSWORD_FIELD): PASSWORD_SELECTOR}
             ),
             description_placeholders={"email": entry.data[CONF_EMAIL_ADDRESS]},
+            errors=errors,
+        )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Return the options flow that serves the live video over RTSP."""
+        return AlloOptionsFlow()
+
+
+RTSP_PORT_SELECTOR = NumberSelector(
+    NumberSelectorConfig(
+        min=RTSP_PORT_MIN,
+        max=RTSP_PORT_MAX,
+        step=1,
+        mode=NumberSelectorMode.BOX,
+    )
+)
+
+
+def _rtsp_schema(current: Mapping[str, Any]) -> vol.Schema:
+    """Build the live video form from the saved or entered values.
+
+    A password that is not saved yet gets a new random default.
+    """
+    password = current.get(CONF_RTSP_PASSWORD) or secrets.token_urlsafe(12)
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_RTSP_EXPOSE,
+                default=bool(current.get(CONF_RTSP_EXPOSE, DEFAULT_RTSP_EXPOSE)),
+            ): BooleanSelector(),
+            vol.Required(
+                CONF_RTSP_PORT,
+                default=int(current.get(CONF_RTSP_PORT, DEFAULT_RTSP_PORT)),
+            ): RTSP_PORT_SELECTOR,
+            vol.Required(
+                CONF_RTSP_USERNAME,
+                default=str(current.get(CONF_RTSP_USERNAME, DEFAULT_RTSP_USERNAME)),
+            ): str,
+            vol.Required(CONF_RTSP_PASSWORD, default=str(password)): PASSWORD_SELECTOR,
+        }
+    )
+
+
+class AlloOptionsFlow(OptionsFlowWithReload):
+    """Serve the live video on the network over RTSP, with credentials.
+
+    The config entry reloads when the options are saved.
+    """
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask whether to serve the live video on the network, and how."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            expose = bool(user_input[CONF_RTSP_EXPOSE])
+            username = str(user_input[CONF_RTSP_USERNAME]).strip()
+            password = str(user_input[CONF_RTSP_PASSWORD])
+            if expose and not (username and password):
+                errors["base"] = "empty_credentials"
+            else:
+                return self.async_create_entry(
+                    data={
+                        CONF_RTSP_EXPOSE: expose,
+                        CONF_RTSP_PORT: int(user_input[CONF_RTSP_PORT]),
+                        CONF_RTSP_USERNAME: username,
+                        CONF_RTSP_PASSWORD: password,
+                    }
+                )
+        current: Mapping[str, Any] = (
+            self.config_entry.options if user_input is None else user_input
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=_rtsp_schema(current),
+            description_placeholders={"url": RTSP_URL_HINT},
             errors=errors,
         )

@@ -1,0 +1,115 @@
+"""Tests for the legacy PPCS port. They open no sockets and need no camera."""
+
+import json
+import unittest
+from unittest import mock
+
+from custom_components.intelbras_allo.p2p import PpcsError, PpcsStream, stream_ids
+from custom_components.intelbras_allo.p2p import stream as stream_module
+from custom_components.intelbras_allo.p2p.ppcs import (
+    PPCS_MEDIA_HEADER_SIZE,
+    PPCS_MEDIA_MAX_DATA,
+    PpcsMediaFrameBuffer,
+    decrypt_ppcs_packet,
+    encrypt_ppcs_packet,
+)
+
+KEY = b"0123456789abcdefABCDEFxyz"
+
+
+def _media_record(
+    frame_type: int, sequence: int, timestamp_ms: int, payload: bytes
+) -> bytes:
+    header = bytearray(PPCS_MEDIA_HEADER_SIZE)
+    header[0:4] = sequence.to_bytes(4, "little")
+    header[16] = frame_type
+    header[20:24] = timestamp_ms.to_bytes(4, "little")
+    header[28:32] = len(payload).to_bytes(4, "little")
+    return bytes(header) + payload
+
+
+class TestCipher(unittest.TestCase):
+    def test_round_trip(self) -> None:
+        data = bytes(range(256)) * 3
+        encrypted = encrypt_ppcs_packet(data, KEY)
+        self.assertNotEqual(encrypted, data)
+        self.assertEqual(decrypt_ppcs_packet(encrypted, KEY), data)
+
+    def test_wrong_key_does_not_decrypt(self) -> None:
+        data = b"\xf1\x00\x00\x00"
+        encrypted = encrypt_ppcs_packet(data, KEY)
+        self.assertNotEqual(decrypt_ppcs_packet(encrypted, b"another key"), data)
+
+
+class TestMediaFrameBuffer(unittest.TestCase):
+    def test_reassembles_records_split_across_feeds(self) -> None:
+        first = _media_record(0xF0, 7, 1000, b"\x00\x00\x00\x01\x65abc")
+        second = _media_record(0xFA, 8, 1040, b"\xff" * 160)
+        buffer = PpcsMediaFrameBuffer()
+        self.assertEqual(buffer.feed(first[:20]), [])
+
+        frames = buffer.feed(first[20:] + second[:40])
+        self.assertEqual(len(frames), 1)
+        self.assertEqual(frames[0].frame_type, 0xF0)
+        self.assertEqual(frames[0].sequence, 7)
+        self.assertEqual(frames[0].timestamp_ms, 1000)
+        self.assertEqual(frames[0].payload, b"\x00\x00\x00\x01\x65abc")
+
+        frames = buffer.feed(second[40:])
+        self.assertEqual(len(frames), 1)
+        self.assertEqual(frames[0].frame_type, 0xFA)
+        self.assertEqual(frames[0].payload, b"\xff" * 160)
+
+    def test_rejects_impossible_length(self) -> None:
+        header = bytearray(PPCS_MEDIA_HEADER_SIZE)
+        header[28:32] = (PPCS_MEDIA_MAX_DATA + 1).to_bytes(4, "little")
+        with self.assertRaises(ValueError):
+            PpcsMediaFrameBuffer().feed(bytes(header))
+
+
+class TestStreamIds(unittest.TestCase):
+    def test_legacy_capability_gives_sd_and_hd(self) -> None:
+        record = {"capability": json.dumps({"ver": 32, "caps": {"bps": 34}})}
+        self.assertEqual(stream_ids(record), {"sd": 1, "hd": 5})
+
+    def test_missing_capability_gives_community_default(self) -> None:
+        self.assertEqual(stream_ids({}), {"sd": 1, "hd": 0})
+
+    def test_invalid_capability_gives_community_default(self) -> None:
+        record = {"capability": "{not json"}
+        self.assertEqual(stream_ids(record), {"sd": 1, "hd": 0})
+
+    def test_bps2_profiles_use_stream_base_100(self) -> None:
+        bps2 = json.dumps({"0": "SD", "2": "QHD"})
+        record = {"capability": json.dumps({"ver": 81, "caps": {"bps2": bps2}})}
+        self.assertEqual(stream_ids(record), {"sd": 100, "hd": 102})
+
+
+class TestPpcsStream(unittest.TestCase):
+    def test_run_raises_for_empty_record(self) -> None:
+        stream = PpcsStream({}, 1, lambda frame: None)
+        with mock.patch.object(stream_module, "PpcsTransport") as transport:
+            with self.assertRaises(PpcsError):
+                stream.run()
+        transport.assert_not_called()
+
+    def test_run_raises_when_host_key_is_missing(self) -> None:
+        record = {"p2pInit": "x:y", "deviceUUID": "x"}
+        stream = PpcsStream(record, 1, lambda frame: None)
+        with mock.patch.object(stream_module, "PpcsTransport") as transport:
+            with self.assertRaises(PpcsError):
+                stream.run()
+        transport.assert_not_called()
+
+    def test_stop_before_run_returns_without_network(self) -> None:
+        record = {"p2pInit": "x:y", "hostKey": "key", "deviceUUID": "x"}
+        stream = PpcsStream(record, 1, lambda frame: None)
+        stream.stop()
+        stream.stop()
+        with mock.patch.object(stream_module, "PpcsTransport") as transport:
+            stream.run()
+        transport.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

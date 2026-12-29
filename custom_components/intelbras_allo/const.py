@@ -79,3 +79,19 @@ MESSAGE_KINDS: Final = {
 MOTION_HOLD_SECONDS: Final = 30
 # A ring seen by the live push also shows up in the next polls; ignore it there.
 RING_CROSS_SOURCE_SECONDS: Final = 90
+
+# Live video. The RTSP server stays on this machine unless the user exposes it.
+CONF_RTSP_EXPOSE: Final = "expose_rtsp"
+CONF_RTSP_PORT: Final = "rtsp_port"
+CONF_RTSP_USERNAME: Final = "rtsp_username"
+CONF_RTSP_PASSWORD: Final = "rtsp_password"
+DEFAULT_RTSP_EXPOSE: Final = False
+DEFAULT_RTSP_PORT: Final = 8654
+DEFAULT_RTSP_USERNAME: Final = "allo"
+RTSP_PORT_MIN: Final = 1024
+RTSP_PORT_MAX: Final = 65535
+RTSP_LOCAL_HOST: Final = "127.0.0.1"
+RTSP_EXPOSED_HOST: Final = "0.0.0.0"
+RTSP_URL_HINT: Final = "rtsp://USER:PASSWORD@HOME_ASSISTANT_IP:PORT/hd"
+# Streams served over RTSP: /hd (1080p) and /sd (360p).
+VIDEO_QUALITIES: Final = ("hd", "sd")

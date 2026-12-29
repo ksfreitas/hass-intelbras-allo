@@ -4,7 +4,8 @@
 
 A custom integration for the **Intelbras Allo** Wi-Fi video doorbell. It talks to
 the Allo cloud (Meari / CloudEdge) to open the gate relay and to read device
-status. It is an unofficial, community project.
+status. The live video comes from the doorbell over your local network. It is an
+unofficial, community project.
 
 > **Disclaimer.** This project is not affiliated with, endorsed by, or sponsored
 > by Intelbras or Meari. Use it at your own risk. It is not a security product
@@ -12,7 +13,8 @@ status. It is an unofficial, community project.
 
 ## Status
 
-The integration covers what works reliably today over the cloud:
+The integration covers what works reliably today. Everything runs over the cloud
+except the camera, which needs the doorbell on your network:
 
 - **Open gate** — pulses the doorbell's relay (the "social" gate output).
 - **Sensors** — Wi-Fi signal, SD card capacity and usage, firmware, IP address.
@@ -26,10 +28,9 @@ The integration covers what works reliably today over the cloud:
   only if the doorbell reports person detection.
 - **Last event** — timestamp sensor with the message `type` and `code` as
   attributes.
-
-Planned for later releases (they need a different channel than the one used here):
-
-- **Live video / RTSP** for the DVR and a Home Assistant camera.
+- **Camera** — the doorbell's live video (1080p and 360p) through a local RTSP
+  server. It needs the doorbell on your network. See
+  [Camera and RTSP](#camera-and-rtsp).
 
 ## Supported device
 
@@ -87,12 +88,43 @@ here.
 | Relay enabled | Binary sensor, diagnostic | Whether the relay feature is enabled on the device. |
 | Motion | Binary sensor (motion) | Only on doorbells that report motion detection. On for 30 seconds after a motion or person message. Motion detection must be turned on in the doorbell for these messages to exist. |
 | Person | Binary sensor | Only on doorbells that report person detection. On for 30 seconds after a person message. |
+| Camera | Camera | The doorbell's live video, served by the local RTSP server. Created only on doorbells that support the PPCS video channel. See [Camera and RTSP](#camera-and-rtsp). |
 
 The device state is polled every 30 seconds.
 
 The motion, person and last event sensors read the cloud's message list. The
 integration reads the newest message every 30 seconds, and a live notification
 brings that read forward. Reading the messages consumes nothing on the server.
+
+## Camera and RTSP
+
+The camera shows the doorbell's live video. It connects to the doorbell on your
+local network, so the doorbell must be on the same network as Home Assistant.
+The cloud is still needed to find the doorbell.
+
+The camera works without any setting. Then the RTSP server listens on this
+machine only, for Home Assistant alone.
+
+To let a DVR or another app open the video, enable the option:
+
+1. Go to **Settings > Devices & services > Intelbras Allo**, then **Configure**.
+2. Under **Live video (RTSP)**, turn on **Serve on the network**.
+3. Set the port (8654 by default), a username and a password. A random password
+   is suggested. The port must be free on this machine.
+4. Save. The integration reloads and serves the video on the network.
+
+Then open the stream at the address of the Home Assistant machine (`HA_IP`):
+
+- `rtsp://USER:PASSWORD@HA_IP:8654/hd` for 1080p
+- `rtsp://USER:PASSWORD@HA_IP:8654/sd` for 360p
+
+The audio is G.711. The password is sent with RTSP digest authentication, so it
+does not cross the network in clear text. The video itself is not encrypted, so
+keep the port on your local network: do not forward it on the router and do not
+share the address outside your home.
+
+If the port is already taken, the integration logs an error and keeps the video
+on this machine only.
 
 ## Automations
 
@@ -120,12 +152,13 @@ from `unavailable`, so a restart or a cloud outage does not trigger it.
 
 ## Limitations
 
-- Cloud only: Home Assistant and the Allo cloud must both be reachable. If the
-  cloud or the internet is down, the gate button, the sensors and the ring event
-  do not work.
+- Cloud only, except the camera: Home Assistant and the Allo cloud must both be
+  reachable. If the cloud or the internet is down, the gate button, the sensors
+  and the ring event do not work.
 - The gate button is momentary and reports no open/closed state. Pair it with a
   real gate sensor if you need the position.
-- Live video is not in this release (see Status).
+- The live video needs the doorbell on the same network as Home Assistant. The
+  cloud alone is not enough for it (see Camera and RTSP).
 - The tested doorbell reports motion detection (by video, it has no infrared
   sensor) and no person detection, so it gets the motion sensor only.
 
@@ -133,6 +166,11 @@ from `unavailable`, so a restart or a cloud outage does not trigger it.
 
 If this integration is useful to you, you can support its development through
 [GitHub Sponsors](https://github.com/sponsors/ksfreitas).
+
+## Third-party code
+
+The video transport in `custom_components/intelbras_allo/p2p/` is based on
+Ha-CloudEdge-Meari by Anthony Jeanney, released under the MIT License.
 
 ## License
 

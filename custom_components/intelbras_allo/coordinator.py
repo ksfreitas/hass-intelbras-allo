@@ -39,6 +39,8 @@ class AlloCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.client = client
         self.sn = sn
         self.device: AlloDevice | None = None
+        # RTSP URL of the live video on this machine, set once the server runs.
+        self.stream_url: str | None = None
         self.last_message: AlloMessage | None = None
         self._baseline_done = False
         self._event_listeners: list[Callable[[str], None]] = []

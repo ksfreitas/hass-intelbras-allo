@@ -37,9 +37,29 @@
       "reauth_successful": "Signed in again."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Live video (RTSP)",
+        "description": "Serve the doorbell's live video as RTSP on this Home Assistant, so a DVR or another app can open it. The camera entity works either way. Turn this on to reach the video from your network. The streams are /hd (1080p) and /sd (360p), for example {url}. The password is sent with RTSP digest authentication, but the video itself is not encrypted, so keep the port on your local network and do not forward it.",
+        "data": {
+          "expose_rtsp": "Serve on the network",
+          "rtsp_port": "RTSP port",
+          "rtsp_username": "RTSP username",
+          "rtsp_password": "RTSP password"
+        }
+      }
+    },
+    "error": {
+      "empty_credentials": "Enter a username and a password to serve the video on the network."
+    }
+  },
   "entity": {
     "button": {
       "gate": { "name": "Open gate" }
+    },
+    "camera": {
+      "camera": { "name": "Camera" }
     },
     "sensor": {
       "wifi_signal": { "name": "Wi-Fi signal" },

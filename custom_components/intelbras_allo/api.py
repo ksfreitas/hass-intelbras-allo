@@ -10,7 +10,7 @@ import json
 import logging
 import random
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -88,10 +88,18 @@ class AlloDevice:
     """The cloud's record of one doorbell.
 
     capabilities holds the numbers of the record's "caps" object plus "ver".
+    record is the raw record, kept for the video connection. It holds the host
+    key, so it is left out of repr and comparisons and must never be logged.
     """
 
     device_id: str
     capabilities: dict[str, int]
+    record: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def supports_video(self) -> bool:
+        """Live video over the PPCS peer-to-peer channel."""
+        return str(self.record.get("deviceP2P") or "").lower() == "ppcs"
 
     def _cap(self, key: str) -> int:
         """Return one capability value; absent or negative means zero."""
@@ -455,7 +463,9 @@ class MeariAlloClient:
         if record is None:
             return None
         return AlloDevice(
-            str(record["deviceID"]), _parse_capabilities(record.get("capability"))
+            str(record["deviceID"]),
+            _parse_capabilities(record.get("capability")),
+            record=record,
         )
 
     async def async_get_latest_message(self, device_id: str) -> AlloMessage | None:
