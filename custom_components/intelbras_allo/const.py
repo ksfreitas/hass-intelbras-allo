@@ -95,3 +95,6 @@ RTSP_EXPOSED_HOST: Final = "0.0.0.0"
 RTSP_URL_HINT: Final = "rtsp://USER:PASSWORD@HOME_ASSISTANT_IP:PORT/hd"
 # Streams served over RTSP: /hd (1080p) and /sd (360p).
 VIDEO_QUALITIES: Final = ("hd", "sd")
+# Stream that the Home Assistant camera entity shows, one of VIDEO_QUALITIES.
+CONF_CAMERA_QUALITY: Final = "camera_quality"
+DEFAULT_CAMERA_QUALITY: Final = "sd"

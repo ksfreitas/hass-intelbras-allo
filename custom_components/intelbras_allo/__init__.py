@@ -15,6 +15,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import MeariAlloClient
 from .const import (
     CONF_API_HOST,
+    CONF_CAMERA_QUALITY,
     CONF_RTSP_EXPOSE,
     CONF_RTSP_PASSWORD,
     CONF_RTSP_PORT,
@@ -22,6 +23,7 @@ from .const import (
     CONF_SN,
     CONF_USER_ID,
     CONF_USER_TOKEN,
+    DEFAULT_CAMERA_QUALITY,
     DEFAULT_RTSP_PORT,
     DOMAIN,
     RTSP_EXPOSED_HOST,
@@ -77,6 +79,9 @@ async def _async_start_video(
     """Start the stream hubs and the RTSP server, then set the camera's URL."""
     client = allo_coordinator.client
     sn = allo_coordinator.sn
+    quality = entry.options.get(CONF_CAMERA_QUALITY, DEFAULT_CAMERA_QUALITY)
+    if quality not in VIDEO_QUALITIES:
+        quality = DEFAULT_CAMERA_QUALITY
 
     async def get_record() -> Mapping[str, Any] | None:
         """Fetch the doorbell record for each upstream connection."""
@@ -100,11 +105,11 @@ async def _async_start_video(
         try:
             await server.stop()
         finally:
-            for stream_hub in hubs.values():
-                await stream_hub.close()
+            for open_hub in hubs.values():
+                await open_hub.close()
 
     entry.async_on_unload(stop_video)
-    allo_coordinator.stream_url = _stream_url(server.port, credentials)
+    allo_coordinator.stream_url = _stream_url(server.port, credentials, quality)
 
 
 async def _async_start_server(
@@ -148,10 +153,13 @@ async def _async_start_server(
     return local, None
 
 
-def _stream_url(port: int, credentials: tuple[str, str] | None) -> str:
-    """Return the local RTSP URL of the high-quality stream, with any credentials."""
+def _stream_url(port: int, credentials: tuple[str, str] | None, quality: str) -> str:
+    """Return the local RTSP URL of the given stream, with any credentials.
+
+    The quality is "hd" (1080p) or "sd" (360p), and the URL ends with it.
+    """
     user_info = ""
     if credentials is not None:
         username, password = credentials
         user_info = f"{quote(username, safe='')}:{quote(password, safe='')}@"
-    return f"rtsp://{user_info}{RTSP_LOCAL_HOST}:{port}/hd"
+    return f"rtsp://{user_info}{RTSP_LOCAL_HOST}:{port}/{quality}"

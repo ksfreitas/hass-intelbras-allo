@@ -28,9 +28,9 @@ except the camera, which needs the doorbell on your network:
   only if the doorbell reports person detection.
 - **Last event** — timestamp sensor with the message `type` and `code` as
   attributes.
-- **Camera** — the doorbell's live video (1080p and 360p) through a local RTSP
-  server. It needs the doorbell on your network. See
-  [Camera and RTSP](#camera-and-rtsp).
+- **Camera** — the doorbell's live video through a local RTSP server. It shows
+  SD (360p) by default, or HD (1080p) if you choose it. It needs the doorbell
+  on your network. See [Camera and RTSP](#camera-and-rtsp).
 
 ## Supported device
 
@@ -88,7 +88,7 @@ here.
 | Relay enabled | Binary sensor, diagnostic | Whether the relay feature is enabled on the device. |
 | Motion | Binary sensor (motion) | Only on doorbells that report motion detection. On for 30 seconds after a motion or person message. Motion detection must be turned on in the doorbell for these messages to exist. |
 | Person | Binary sensor | Only on doorbells that report person detection. On for 30 seconds after a person message. |
-| Camera | Camera | The doorbell's live video, served by the local RTSP server. Created only on doorbells that support the PPCS video channel. See [Camera and RTSP](#camera-and-rtsp). |
+| Camera | Camera | The doorbell's live video, served by the local RTSP server. Shows SD (360p) by default, or HD (1080p) if you choose it under Camera quality. Created only on doorbells that support the PPCS video channel. See [Camera and RTSP](#camera-and-rtsp). |
 
 The device state is polled every 30 seconds.
 
@@ -105,10 +105,16 @@ The cloud is still needed to find the doorbell.
 The camera works without any setting. Then the RTSP server listens on this
 machine only, for Home Assistant alone.
 
+The camera shows SD (360p) by default. To show HD (1080p) instead, go to
+**Settings > Devices & services > Intelbras Allo**, then **Configure**, and set
+**Camera quality** under **Live video** to **HD (1080p)**. This option only
+changes the Home Assistant camera. It does not affect the `/hd` and `/sd`
+streams, which the RTSP server serves to other apps either way.
+
 To let a DVR or another app open the video, enable the option:
 
 1. Go to **Settings > Devices & services > Intelbras Allo**, then **Configure**.
-2. Under **Live video (RTSP)**, turn on **Serve on the network**.
+2. Under **Live video**, turn on **Serve on the network**.
 3. Set the port (8654 by default), a username and a password. A random password
    is suggested. The port must be free on this machine.
 4. Save. The integration reloads and serves the video on the network.

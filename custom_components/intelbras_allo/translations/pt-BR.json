@@ -40,9 +40,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Vídeo ao vivo (RTSP)",
-        "description": "Disponibiliza o vídeo ao vivo da campainha como RTSP neste Home Assistant, para um DVR ou outro aplicativo abrir. A entidade de câmera funciona de qualquer forma. Ative esta opção para acessar o vídeo pela sua rede. Os fluxos são /hd (1080p) e /sd (360p), por exemplo {url}. A senha é enviada com autenticação digest do RTSP, mas o vídeo não é criptografado; mantenha a porta na sua rede local e não a encaminhe no roteador.",
+        "title": "Vídeo ao vivo",
+        "description": "A qualidade escolhida vale para a câmera do Home Assistant. Ative \"Disponibilizar na rede\" para um DVR ou outro aplicativo abrir o vídeo por RTSP; os fluxos são /hd (1080p) e /sd (360p), por exemplo {url}. A senha é enviada com autenticação digest do RTSP, mas o vídeo não é criptografado: mantenha a porta na sua rede local e não a encaminhe no roteador.",
         "data": {
+          "camera_quality": "Qualidade da câmera",
           "expose_rtsp": "Disponibilizar na rede",
           "rtsp_port": "Porta RTSP",
           "rtsp_username": "Usuário RTSP",
@@ -52,6 +53,14 @@
     },
     "error": {
       "empty_credentials": "Informe um usuário e uma senha para disponibilizar o vídeo na rede."
+    }
+  },
+  "selector": {
+    "camera_quality": {
+      "options": {
+        "sd": "SD (360p)",
+        "hd": "HD (1080p)"
+      }
     }
   },
   "entity": {

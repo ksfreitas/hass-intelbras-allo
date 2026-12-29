@@ -23,6 +23,9 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -37,6 +40,7 @@ from .api import (
 )
 from .const import (
     CONF_API_HOST,
+    CONF_CAMERA_QUALITY,
     CONF_COUNTRY_CODE,
     CONF_EMAIL_ADDRESS,
     CONF_PHONE_CODE,
@@ -47,6 +51,7 @@ from .const import (
     CONF_SN,
     CONF_USER_ID,
     CONF_USER_TOKEN,
+    DEFAULT_CAMERA_QUALITY,
     DEFAULT_COUNTRY_CODE,
     DEFAULT_NAME,
     DEFAULT_PHONE_CODE,
@@ -57,6 +62,7 @@ from .const import (
     RTSP_PORT_MAX,
     RTSP_PORT_MIN,
     RTSP_URL_HINT,
+    VIDEO_QUALITIES,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -255,14 +261,25 @@ RTSP_PORT_SELECTOR = NumberSelector(
 )
 
 
-def _rtsp_schema(current: Mapping[str, Any]) -> vol.Schema:
-    """Build the live video form from the saved or entered values.
+def _video_schema(current: Mapping[str, Any]) -> vol.Schema:
+    """Build the video form from the saved or entered values.
 
+    The camera quality is the stream that the Home Assistant camera shows.
     A password that is not saved yet gets a new random default.
     """
     password = current.get(CONF_RTSP_PASSWORD) or secrets.token_urlsafe(12)
     return vol.Schema(
         {
+            vol.Required(
+                CONF_CAMERA_QUALITY,
+                default=current.get(CONF_CAMERA_QUALITY, DEFAULT_CAMERA_QUALITY),
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(VIDEO_QUALITIES),
+                    translation_key=CONF_CAMERA_QUALITY,
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
             vol.Required(
                 CONF_RTSP_EXPOSE,
                 default=bool(current.get(CONF_RTSP_EXPOSE, DEFAULT_RTSP_EXPOSE)),
@@ -281,7 +298,7 @@ def _rtsp_schema(current: Mapping[str, Any]) -> vol.Schema:
 
 
 class AlloOptionsFlow(OptionsFlowWithReload):
-    """Serve the live video on the network over RTSP, with credentials.
+    """Pick the camera quality and serve the live video over RTSP, with credentials.
 
     The config entry reloads when the options are saved.
     """
@@ -289,7 +306,7 @@ class AlloOptionsFlow(OptionsFlowWithReload):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask whether to serve the live video on the network, and how."""
+        """Ask for the camera quality, then whether and how to serve the live video."""
         errors: dict[str, str] = {}
         if user_input is not None:
             expose = bool(user_input[CONF_RTSP_EXPOSE])
@@ -300,6 +317,7 @@ class AlloOptionsFlow(OptionsFlowWithReload):
             else:
                 return self.async_create_entry(
                     data={
+                        CONF_CAMERA_QUALITY: user_input[CONF_CAMERA_QUALITY],
                         CONF_RTSP_EXPOSE: expose,
                         CONF_RTSP_PORT: int(user_input[CONF_RTSP_PORT]),
                         CONF_RTSP_USERNAME: username,
@@ -311,7 +329,7 @@ class AlloOptionsFlow(OptionsFlowWithReload):
         )
         return self.async_show_form(
             step_id="init",
-            data_schema=_rtsp_schema(current),
+            data_schema=_video_schema(current),
             description_placeholders={"url": RTSP_URL_HINT},
             errors=errors,
         )
