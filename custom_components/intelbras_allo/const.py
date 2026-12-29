@@ -64,3 +64,18 @@ RING_MSGIDS: Final = frozenset({111, 134})
 RING_DEBOUNCE_SECONDS: Final = 10
 PUSH_REFRESH_INTERVAL: Final = timedelta(hours=12)
 PUSH_RETRY_SECONDS: Final = 60
+
+# Kind of each cloud message type (field imageAlertType). 1 PIR, 2 motion,
+# 3 visitor, 6 noise, 7 baby cry, 11 human body, 20 person.
+MESSAGE_KINDS: Final = {
+    1: "motion",
+    2: "motion",
+    3: "visitor",
+    6: "noise",
+    7: "cry",
+    11: "person",
+    20: "person",
+}
+MOTION_HOLD_SECONDS: Final = 30
+# A ring seen by the live push also shows up in the next polls; ignore it there.
+RING_CROSS_SOURCE_SECONDS: Final = 90

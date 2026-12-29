@@ -72,6 +72,17 @@ class AlloPushConfig:
     password: str
 
 
+@dataclass(frozen=True)
+class AlloMessage:
+    """The newest cloud message of one device.
+
+    time is YYYYMMDDHHMMSS in the device's local time.
+    """
+
+    code: int
+    time: str
+
+
 def _encrypt(cipher: Cipher, data: bytes, block: int) -> str:
     pad = block - len(data) % block
     encryptor = cipher.encryptor()
@@ -247,6 +258,23 @@ def _find_devices(node: Any, found: dict[str, str]) -> None:
             _find_devices(value, found)
 
 
+def _find_device_id(node: Any, sn: str) -> str | None:
+    """Return the deviceID of the device with serial number sn, if it is listed."""
+    if isinstance(node, dict):
+        if node.get("deviceID") is not None and str(node.get("snNum")) == sn:
+            return str(node["deviceID"])
+        for value in node.values():
+            found = _find_device_id(value, sn)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for value in node:
+            found = _find_device_id(value, sn)
+            if found is not None:
+                return found
+    return None
+
+
 class MeariAlloClient:
     """Talks to the Allo cloud with the account's long-lived token.
 
@@ -367,6 +395,33 @@ class MeariAlloClient:
                 continue
             _find_devices(parsed, found)
         return found
+
+    async def async_get_device_id(self, sn: str) -> str | None:
+        """Return the cloud deviceID of the device with serial number sn."""
+        parsed = await self._async_signed(
+            "POST", "/v1/app/device/info/get", {"funSwitch": "1"}
+        )
+        self._check_code(parsed)
+        return _find_device_id(parsed, sn)
+
+    async def async_get_latest_message(self, device_id: str) -> AlloMessage | None:
+        """Return the newest message of one device, without consuming it."""
+        parsed = await self._async_signed("GET", "/v2/app/msg/alert/latest/list")
+        code = self._check_code(parsed)
+        if code not in SUCCESS_CODES:
+            raise AlloError(f"Message list refused (code {code})")
+        devices = parsed.get("device")
+        if not isinstance(devices, list):
+            return None
+        for item in devices:
+            if not isinstance(item, dict) or str(item.get("deviceID")) != device_id:
+                continue
+            alert_type = item.get("imageAlertType")
+            local_time = item.get("devLocalTime")
+            if not isinstance(alert_type, int) or not isinstance(local_time, str):
+                return None
+            return AlloMessage(code=alert_type, time=local_time)
+        return None
 
     async def async_get_push_config(self) -> AlloPushConfig:
         """Return the broker address and credentials for live notifications."""

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -15,9 +16,17 @@ from homeassistant.components.sensor import (
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfInformation
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import AlloConfigEntry
-from .const import DP_FIRMWARE, DP_IP, DP_SD_TOTAL, DP_SD_USED, DP_WIFI_SIGNAL
+from .const import (
+    DP_FIRMWARE,
+    DP_IP,
+    DP_SD_TOTAL,
+    DP_SD_USED,
+    DP_WIFI_SIGNAL,
+    MESSAGE_KINDS,
+)
 from .coordinator import AlloCoordinator
 from .entity import AlloEntity
 
@@ -101,7 +110,9 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Allo sensors."""
     coordinator = entry.runtime_data
-    async_add_entities(AlloSensor(coordinator, description) for description in SENSORS)
+    entities: list[SensorEntity] = [AlloLastEvent(coordinator)]
+    entities.extend(AlloSensor(coordinator, description) for description in SENSORS)
+    async_add_entities(entities)
 
 
 class AlloSensor(AlloEntity, SensorEntity):
@@ -122,3 +133,32 @@ class AlloSensor(AlloEntity, SensorEntity):
         if raw is None:
             return None
         return self.entity_description.value_fn(raw)
+
+
+class AlloLastEvent(AlloEntity, SensorEntity):
+    """Time of the newest cloud message, with its kind and code as attributes."""
+
+    _attr_translation_key = "last_event"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: AlloCoordinator) -> None:
+        super().__init__(coordinator, "last_event")
+
+    @property
+    def native_value(self) -> datetime | None:
+        message = self.coordinator.last_message
+        if message is None:
+            return None
+        try:
+            moment = datetime.strptime(message.time, "%Y%m%d%H%M%S")
+        except ValueError:
+            return None
+        return moment.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        message = self.coordinator.last_message
+        if message is None:
+            return None
+        kind = MESSAGE_KINDS.get(message.code, "other")
+        return {"type": kind, "code": message.code}

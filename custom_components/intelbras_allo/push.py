@@ -72,9 +72,15 @@ def describe(payload: bytes) -> str:
 class AlloPush:
     """Keeps a live MQTT subscription and tells listeners about doorbell presses."""
 
-    def __init__(self, hass: HomeAssistant, client: MeariAlloClient) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        client: MeariAlloClient,
+        on_push: Callable[[], None] | None = None,
+    ) -> None:
         self._hass = hass
         self._client = client
+        self._on_push = on_push
         self._listeners: list[Callable[[], None]] = []
         self._last_ring = 0.0
 
@@ -94,6 +100,8 @@ class AlloPush:
     def _handle_message(self, payload: bytes) -> None:
         """Notify listeners of a ring, ignoring repeats within the debounce window."""
         _LOGGER.debug("Push received: %s", describe(payload))
+        if self._on_push is not None:
+            self._on_push()
         if not is_ring(payload):
             return
         now = time.monotonic()

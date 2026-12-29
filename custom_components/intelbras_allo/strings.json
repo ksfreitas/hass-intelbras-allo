@@ -46,11 +46,14 @@
       "sd_total": { "name": "SD card capacity" },
       "sd_used": { "name": "SD card used" },
       "firmware": { "name": "Firmware" },
-      "ip_address": { "name": "IP address" }
+      "ip_address": { "name": "IP address" },
+      "last_event": { "name": "Last event" }
     },
     "binary_sensor": {
       "connectivity": { "name": "Connectivity" },
-      "relay_enabled": { "name": "Relay enabled" }
+      "relay_enabled": { "name": "Relay enabled" },
+      "motion": { "name": "Motion" },
+      "person": { "name": "Person" }
     },
     "event": {
       "doorbell": {

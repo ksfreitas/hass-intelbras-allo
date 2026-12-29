@@ -31,12 +31,13 @@ class AlloDoorbell(AlloEntity, EventEntity):
         super().__init__(coordinator, "doorbell")
 
     async def async_added_to_hass(self) -> None:
-        """Listen for push notifications while the entity is enabled."""
+        """Listen for doorbell events while the entity is enabled."""
         await super().async_added_to_hass()
-        self.async_on_remove(self.coordinator.push.add_listener(self._handle_ring))
+        self.async_on_remove(self.coordinator.add_event_listener(self._handle_event))
 
     @callback
-    def _handle_ring(self) -> None:
-        """Record a ring event and write the new state."""
-        self._trigger_event("ring")
-        self.async_write_ha_state()
+    def _handle_event(self, kind: str) -> None:
+        """Record a ring event for a visitor and write the new state."""
+        if kind == "visitor":
+            self._trigger_event("ring")
+            self.async_write_ha_state()

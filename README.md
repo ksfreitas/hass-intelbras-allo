@@ -18,8 +18,13 @@ This first release covers what works reliably today over the cloud:
 - **Sensors** — Wi-Fi signal, SD card capacity and usage, firmware, IP address.
 - **Diagnostics** — connectivity and whether the relay feature is enabled.
 - **Doorbell ring event** — fires a `ring` event when the doorbell is pressed,
-  received through the cloud's live notifications (MQTT). Not yet confirmed with
-  a real press.
+  received through the cloud's live notifications (MQTT); the 30-second poll is
+  a fallback. Not yet confirmed with a real press.
+- **Motion** — binary sensor, on for 30 seconds after a motion or person message.
+- **Person** — binary sensor, on for 30 seconds. The message codes for person on
+  this doorbell are not yet confirmed.
+- **Last event** — timestamp sensor with the message `type` and `code` as
+  attributes.
 
 Planned for later releases (they need a different channel than the one used here):
 
@@ -44,6 +49,11 @@ The cloud may allow only one session per account. To keep your phone signed in,
 create a second Allo account, share the doorbell with it and use that account
 here.
 
+> **Important.** The cloud accepts only one session per account. Use an account
+> dedicated to Home Assistant (preferably one the doorbell is shared with) and do
+> not log it in on any phone or other app. Logging in to that account anywhere
+> else breaks the integration until you sign in again in Home Assistant.
+
 ## Installation
 
 ### HACS (custom repository)
@@ -65,16 +75,23 @@ here.
 | Entity | Type | Notes |
 | --- | --- | --- |
 | Open gate | Button | Pulses the relay to open the gate. The relay is momentary; there is no open/closed feedback. |
-| Doorbell | Event (doorbell), event type `ring` | Fires `ring` when the doorbell is pressed. It comes from the cloud's live notifications (MQTT), not from the 30-second poll, and has not yet been confirmed with a real press. |
+| Doorbell | Event (doorbell), event type `ring` | Fires `ring` when the doorbell is pressed. It comes from the cloud's live notifications (MQTT); the 30-second poll is a fallback. It has not yet been confirmed with a real press. |
 | Wi-Fi signal | Sensor (%) | Signal strength reported by the device. |
 | SD card capacity | Sensor (GB), diagnostic | Total SD size. |
 | SD card used | Sensor (GB), diagnostic | Used SD space. |
 | Firmware | Sensor, diagnostic | Firmware version. |
 | IP address | Sensor, diagnostic | Local IP of the doorbell. |
+| Last event | Sensor (timestamp), attributes `type` and `code` | Timestamp of the newest message from the cloud. |
 | Connectivity | Binary sensor (connectivity), diagnostic | On while the cloud poll succeeds. Always available. |
 | Relay enabled | Binary sensor, diagnostic | Whether the relay feature is enabled on the device. |
+| Motion | Binary sensor (motion) | On for 30 seconds after a motion or person message. Motion detection must be enabled on the doorbell in the Allo app for motion messages to exist. |
+| Person | Binary sensor | On for 30 seconds after a person message. The message codes for person on this doorbell are not yet confirmed. |
 
 The device state is polled every 30 seconds.
+
+The motion, person and last event sensors read the cloud's message list. The
+integration reads the newest message every 30 seconds, and a live notification
+brings that read forward. Reading the messages consumes nothing on the server.
 
 ## Automations
 
