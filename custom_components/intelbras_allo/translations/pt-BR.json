@@ -1,0 +1,41 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Intelbras Allo",
+        "description": "Informe os dados da sua conta na nuvem Allo. Consulte a documentação da integração para saber como obter o ID do usuário, o token e o número de série (SN) do dispositivo.",
+        "data": {
+          "name": "Nome",
+          "sn": "Número de série (SN)",
+          "user_id": "ID do usuário",
+          "user_token": "Token do usuário",
+          "api_host": "Servidor da nuvem"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Falha ao conectar à nuvem Allo.",
+      "invalid_auth": "O ID do usuário ou o token foi recusado.",
+      "unknown": "Erro inesperado."
+    },
+    "abort": {
+      "already_configured": "Este dispositivo já está configurado."
+    }
+  },
+  "entity": {
+    "button": {
+      "gate": { "name": "Abrir portão" }
+    },
+    "sensor": {
+      "wifi_signal": { "name": "Sinal Wi-Fi" },
+      "sd_total": { "name": "Capacidade do cartão SD" },
+      "sd_used": { "name": "Cartão SD usado" },
+      "firmware": { "name": "Firmware" },
+      "ip_address": { "name": "Endereço IP" }
+    },
+    "binary_sensor": {
+      "connectivity": { "name": "Conectividade" },
+      "relay_enabled": { "name": "Relé habilitado" }
+    }
+  }
+}

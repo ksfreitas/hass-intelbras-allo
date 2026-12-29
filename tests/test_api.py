@@ -1,0 +1,48 @@
+"""Unit tests for the Allo cloud client signing (no Home Assistant needed)."""
+
+import base64
+import hashlib
+import hmac
+import json
+import unittest
+
+from custom_components.intelbras_allo.api import _JWT_HEADER, MeariAlloClient
+
+
+class TestAuth(unittest.TestCase):
+    """The self-signed token must be well-formed and verifiable."""
+
+    def setUp(self) -> None:
+        self.client = MeariAlloClient(
+            None, "apis-us-west.cloudedge360.com", "1001", "tok-secret-123"
+        )
+
+    def test_jwt_header_constant(self) -> None:
+        header = json.loads(base64.b64decode(_JWT_HEADER + "=="))
+        self.assertEqual(header, {"typ": "JWT", "alg": "HS1"})
+
+    def test_auth_signature_verifies(self) -> None:
+        jwt, params = self.client._auth()
+        seg1, seg2, sign = jwt.split(".")
+        self.assertEqual(seg1, _JWT_HEADER)
+        payload = json.loads(base64.b64decode(seg2 + "=="))
+        self.assertEqual(payload["userID"], "1001")
+        self.assertEqual(payload["userToken"], "tok-secret-123")
+        expected = base64.b64encode(
+            hmac.new(
+                b"tok-secret-123", f"{seg1}.{seg2}".encode(), hashlib.sha1
+            ).digest()
+        ).decode()
+        self.assertEqual(sign, expected)
+        self.assertEqual(params["userID"], "1001")
+        self.assertEqual(params["userToken"], "tok-secret-123")
+
+    def test_auth_is_fresh_each_call(self) -> None:
+        _, first = self.client._auth()
+        _, second = self.client._auth()
+        self.assertIn("t", first)
+        self.assertGreaterEqual(int(second["t"]), int(first["t"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

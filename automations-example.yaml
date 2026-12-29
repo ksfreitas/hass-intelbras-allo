@@ -1,0 +1,28 @@
+# Example automations for the Intelbras Allo integration.
+# Replace entity ids and the notify service with your own.
+
+# Notify when the device goes offline for 5 minutes.
+- alias: "Allo offline"
+  trigger:
+    - platform: state
+      entity_id: binary_sensor.allo_connectivity
+      to: "off"
+      for: "00:05:00"
+  action:
+    - service: notify.my_pushover_target
+      data:
+        title: "Intelbras Allo"
+        message: "The doorbell is offline."
+
+# Warn when the SD card is almost full (over 90% used).
+- alias: "Allo SD card almost full"
+  trigger:
+    - platform: template
+      value_template: >-
+        {{ states('sensor.allo_sd_card_used') | float(0)
+           > 0.9 * states('sensor.allo_sd_card_capacity') | float(1) }}
+  action:
+    - service: notify.my_pushover_target
+      data:
+        title: "Intelbras Allo"
+        message: "The SD card is almost full."
