@@ -276,7 +276,8 @@ class MeariAlloClient:
         ).decode()
         return f"{message}.{sign}", payload
 
-    def _check_code(self, parsed: dict[str, Any]) -> str:
+    @staticmethod
+    def _check_code(parsed: dict[str, Any]) -> str:
         """Raise on an auth or error result code; return the code otherwise."""
         code = str(parsed.get("resultCode", parsed.get("code", "")))
         if code in AUTH_ERROR_CODES:

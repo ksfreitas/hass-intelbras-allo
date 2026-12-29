@@ -24,9 +24,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: AlloConfigEntry) -> bool
         entry.data[CONF_USER_ID],
         entry.data[CONF_USER_TOKEN],
     )
-    coordinator = AlloCoordinator(hass, entry, client, entry.data[CONF_SN])
-    await coordinator.async_config_entry_first_refresh()
-    entry.runtime_data = coordinator
+    allo_coordinator = AlloCoordinator(hass, entry, client, entry.data[CONF_SN])
+    await allo_coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = allo_coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
