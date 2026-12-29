@@ -61,6 +61,17 @@ class AlloSession:
     user_token: str
 
 
+@dataclass(frozen=True)
+class AlloPushConfig:
+    """Where and how to subscribe to the live notifications."""
+
+    host: str
+    port: int
+    client_id: str
+    username: str
+    password: str
+
+
 def _encrypt(cipher: Cipher, data: bytes, block: int) -> str:
     pad = block - len(data) % block
     encryptor = cipher.encryptor()
@@ -79,6 +90,16 @@ def encrypt_account(path: str, account: str, timestamp: str) -> str:
     key = base64.b64encode(f"{path}{PARTNER_ID}{timestamp}".encode())[:16]
     cipher = Cipher(algorithms.AES(key), modes.CBC(key))
     return _encrypt(cipher, account.encode(), 16)
+
+
+def _platform_access_id(user_id: str, expire_time: str, signature: str) -> str:
+    """Decrypt the platform signature and return the broker user name."""
+    key = base64.b64encode(f"{user_id}{PARTNER_ID}{expire_time}".encode())[:16]
+    decryptor = Cipher(algorithms.AES(key), modes.CBC(key)).decryptor()
+    raw = decryptor.update(base64.b64decode(signature)) + decryptor.finalize()
+    info = raw[: -raw[-1]].decode().split("-")[0]
+    info += "=" * (-len(info) % 4)
+    return str(json.loads(base64.b64decode(info))["accessid"])
 
 
 def _sign(key: str, message: str) -> str:
@@ -346,6 +367,31 @@ class MeariAlloClient:
                 continue
             _find_devices(parsed, found)
         return found
+
+    async def async_get_push_config(self) -> AlloPushConfig:
+        """Return the broker address and credentials for live notifications."""
+        parsed = await self._async_signed(
+            "GET", "/v2/app/config/pf/init", {"iotType": "4"}
+        )
+        code = self._check_code(parsed)
+        if code not in SUCCESS_CODES:
+            raise AlloError(f"Push configuration refused (code {code})")
+        try:
+            pf = parsed["result"]["pfApi"]
+            platform = pf["platform"]
+            return AlloPushConfig(
+                host=str(pf["mqtt"]["host"]),
+                port=int(pf["mqtt"]["port"]),
+                client_id=self._user_id,
+                username=_platform_access_id(
+                    self._user_id,
+                    str(platform["expireTime"]),
+                    str(platform["signature"]),
+                ),
+                password=str(pf["mqttSignature"]),
+            )
+        except (IndexError, KeyError, TypeError, ValueError) as err:
+            raise AlloError("Push configuration is incomplete") from err
 
     async def async_get_shadow(self, sn: str) -> dict[str, Any]:
         """Return the device shadow as a map of DP code (str) to value."""

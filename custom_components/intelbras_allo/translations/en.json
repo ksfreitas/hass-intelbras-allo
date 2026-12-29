@@ -51,6 +51,14 @@
     "binary_sensor": {
       "connectivity": { "name": "Connectivity" },
       "relay_enabled": { "name": "Relay enabled" }
+    },
+    "event": {
+      "doorbell": {
+        "name": "Doorbell",
+        "state_attributes": {
+          "event_type": { "state": { "ring": "Ring" } }
+        }
+      }
     }
   }
 }

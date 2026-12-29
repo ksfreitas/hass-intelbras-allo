@@ -51,6 +51,14 @@
     "binary_sensor": {
       "connectivity": { "name": "Conectividade" },
       "relay_enabled": { "name": "Relé habilitado" }
+    },
+    "event": {
+      "doorbell": {
+        "name": "Campainha",
+        "state_attributes": {
+          "event_type": { "state": { "ring": "Toque" } }
+        }
+      }
     }
   }
 }

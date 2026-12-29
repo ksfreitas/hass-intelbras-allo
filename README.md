@@ -17,11 +17,13 @@ This first release covers what works reliably today over the cloud:
 - **Open gate** — pulses the doorbell's relay (the "social" gate output).
 - **Sensors** — Wi-Fi signal, SD card capacity and usage, firmware, IP address.
 - **Diagnostics** — connectivity and whether the relay feature is enabled.
+- **Doorbell ring event** — fires a `ring` event when the doorbell is pressed,
+  received through the cloud's live notifications (MQTT). Not yet confirmed with
+  a real press.
 
 Planned for later releases (they need a different channel than the one used here):
 
 - **Live video / RTSP** for the DVR and a Home Assistant camera.
-- **Doorbell press (ring) events** in real time.
 
 ## Supported device
 
@@ -63,6 +65,7 @@ here.
 | Entity | Type | Notes |
 | --- | --- | --- |
 | Open gate | Button | Pulses the relay to open the gate. The relay is momentary; there is no open/closed feedback. |
+| Doorbell | Event (doorbell), event type `ring` | Fires `ring` when the doorbell is pressed. It comes from the cloud's live notifications (MQTT), not from the 30-second poll, and has not yet been confirmed with a real press. |
 | Wi-Fi signal | Sensor (%) | Signal strength reported by the device. |
 | SD card capacity | Sensor (GB), diagnostic | Total SD size. |
 | SD card used | Sensor (GB), diagnostic | Used SD space. |
@@ -79,13 +82,32 @@ The device state is polled every 30 seconds.
 device-offline notification and an SD-card-almost-full warning. Replace the
 service name and entity ids with your own.
 
+The doorbell example below is not in that file. It runs when the doorbell event
+entity records a ring. The `not_from` and `not_to` lines ignore changes to or
+from `unavailable`, so a restart or a cloud outage does not trigger it.
+
+```yaml
+- alias: "Allo doorbell rang"
+  trigger:
+    - platform: state
+      entity_id: event.allo_campainha
+      not_from: unavailable
+      not_to: unavailable
+  action:
+    - service: notify.my_pushover_target
+      data:
+        title: "Intelbras Allo"
+        message: "Someone is at the door."
+```
+
 ## Limitations
 
 - Cloud only: Home Assistant and the Allo cloud must both be reachable. If the
-  cloud or the internet is down, the gate button and the sensors do not work.
+  cloud or the internet is down, the gate button, the sensors and the ring event
+  do not work.
 - The gate button is momentary and reports no open/closed state. Pair it with a
   real gate sensor if you need the position.
-- Live video and real-time ring events are not in this release (see Status).
+- Live video is not in this release (see Status).
 
 ## Support
 

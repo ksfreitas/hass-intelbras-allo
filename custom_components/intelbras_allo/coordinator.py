@@ -12,6 +12,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import AlloAuthError, AlloError, MeariAlloClient
 from .const import DOMAIN, SCAN_INTERVAL
+from .push import AlloPush
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ class AlloCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.client = client
         self.sn = sn
+        self.push = AlloPush(hass, client)
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:

@@ -57,3 +57,10 @@ DP_FIRMWARE: Final = "52"  # firmware version, e.g. "4.0.7"
 DP_IP: Final = "126"  # device IP address
 DP_MAC: Final = "56"  # device MAC address
 DP_MODEL: Final = "100"  # base64-encoded device model string
+
+# msgid values the cloud pushes when somebody presses the doorbell button.
+RING_MSGIDS: Final = frozenset({111, 134})
+# Several pushes may arrive for one press.
+RING_DEBOUNCE_SECONDS: Final = 10
+PUSH_REFRESH_INTERVAL: Final = timedelta(hours=12)
+PUSH_RETRY_SECONDS: Final = 60
