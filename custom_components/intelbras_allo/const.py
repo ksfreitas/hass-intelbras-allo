@@ -76,5 +76,6 @@ MESSAGE_KINDS: Final = {
     11: "person",
     20: "person",
 }
+MOTION_HOLD_SECONDS: Final = 30
 # A ring seen by the live push also shows up in the next polls; ignore it there.
 RING_CROSS_SOURCE_SECONDS: Final = 90

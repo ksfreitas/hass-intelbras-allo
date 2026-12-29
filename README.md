@@ -20,6 +20,10 @@ The integration covers what works reliably today over the cloud:
 - **Doorbell ring event** — fires a `ring` event when the doorbell is pressed,
   received through the cloud's live notifications (MQTT); the 30-second poll is
   a fallback. Confirmed with a real press.
+- **Motion** — binary sensor, on for 30 seconds after a motion or person
+  message. Created only if the doorbell reports motion detection.
+- **Person** — binary sensor, on for 30 seconds after a person message. Created
+  only if the doorbell reports person detection.
 - **Last event** — timestamp sensor with the message `type` and `code` as
   attributes.
 
@@ -81,12 +85,14 @@ here.
 | Last event | Sensor (timestamp), attributes `type` and `code` | Timestamp of the newest message from the cloud. |
 | Connectivity | Binary sensor (connectivity), diagnostic | On while the cloud poll succeeds. Always available. |
 | Relay enabled | Binary sensor, diagnostic | Whether the relay feature is enabled on the device. |
+| Motion | Binary sensor (motion) | Only on doorbells that report motion detection. On for 30 seconds after a motion or person message. Motion detection must be turned on in the doorbell for these messages to exist. |
+| Person | Binary sensor | Only on doorbells that report person detection. On for 30 seconds after a person message. |
 
 The device state is polled every 30 seconds.
 
-The last event sensor reads the cloud's message list. The integration reads the
-newest message every 30 seconds, and a live notification brings that read
-forward. Reading the messages consumes nothing on the server.
+The motion, person and last event sensors read the cloud's message list. The
+integration reads the newest message every 30 seconds, and a live notification
+brings that read forward. Reading the messages consumes nothing on the server.
 
 ## Automations
 
@@ -120,8 +126,8 @@ from `unavailable`, so a restart or a cloud outage does not trigger it.
 - The gate button is momentary and reports no open/closed state. Pair it with a
   real gate sensor if you need the position.
 - Live video is not in this release (see Status).
-- There are no motion or person sensors: they never fired on the tested
-  doorbell, which had motion detection turned off.
+- The tested doorbell reports motion detection (by video, it has no infrared
+  sensor) and no person detection, so it gets the motion sensor only.
 
 ## Support
 

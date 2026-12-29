@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import AlloAuthError, AlloError, AlloMessage, MeariAlloClient
+from .api import AlloAuthError, AlloDevice, AlloError, AlloMessage, MeariAlloClient
 from .const import DOMAIN, MESSAGE_KINDS, RING_CROSS_SOURCE_SECONDS, SCAN_INTERVAL
 from .push import AlloPush
 
@@ -38,7 +38,7 @@ class AlloCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.client = client
         self.sn = sn
-        self._device_id: str | None = None
+        self.device: AlloDevice | None = None
         self.last_message: AlloMessage | None = None
         self._baseline_done = False
         self._event_listeners: list[Callable[[str], None]] = []
@@ -101,11 +101,11 @@ class AlloCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_poll_messages(self) -> None:
         """Read the doorbell's newest message; reading it does not consume it."""
         try:
-            if self._device_id is None:
-                self._device_id = await self.client.async_get_device_id(self.sn)
-            if self._device_id is None:
+            if self.device is None:
+                self.device = await self.client.async_get_device(self.sn)
+            if self.device is None:
                 return
-            message = await self.client.async_get_latest_message(self._device_id)
+            message = await self.client.async_get_latest_message(self.device.device_id)
         except AlloAuthError:
             raise
         except AlloError as err:

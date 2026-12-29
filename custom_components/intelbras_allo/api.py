@@ -83,6 +83,32 @@ class AlloMessage:
     time: str
 
 
+@dataclass(frozen=True)
+class AlloDevice:
+    """The cloud's record of one doorbell.
+
+    capabilities holds the numbers of the record's "caps" object plus "ver".
+    """
+
+    device_id: str
+    capabilities: dict[str, int]
+
+    def _cap(self, key: str) -> int:
+        """Return one capability value; absent or negative means zero."""
+        return max(self.capabilities.get(key, 0), 0)
+
+    @property
+    def supports_motion(self) -> bool:
+        """Motion detection, by video (md) or by infrared sensor (pir, plv)."""
+        return any(self._cap(key) for key in ("md", "pir", "plv"))
+
+    @property
+    def supports_person(self) -> bool:
+        """Person detection, by human shape (pdt) or by AI type (idt)."""
+        shape = self._cap("ver") >= 12 and bool(self._cap("pdt") & 1)
+        return shape or bool(self._cap("idt") & 2)
+
+
 def _encrypt(cipher: Cipher, data: bytes, block: int) -> str:
     pad = block - len(data) % block
     encryptor = cipher.encryptor()
@@ -258,18 +284,41 @@ def _find_devices(node: Any, found: dict[str, str]) -> None:
             _find_devices(value, found)
 
 
-def _find_device_id(node: Any, sn: str) -> str | None:
-    """Return the deviceID of the device with serial number sn, if it is listed."""
+def _json_object(raw: Any) -> dict[str, Any]:
+    """Return raw as a dict, decoding it first when it is a JSON string."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _parse_capabilities(raw: Any) -> dict[str, int]:
+    """Return the numeric capabilities of a device record, plus its "ver"."""
+    outer = _json_object(raw)
+    values = {
+        key: value
+        for key, value in _json_object(outer.get("caps")).items()
+        if isinstance(value, int)
+    }
+    if isinstance(outer.get("ver"), int):
+        values["ver"] = outer["ver"]
+    return values
+
+
+def _find_device(node: Any, sn: str) -> dict[str, Any] | None:
+    """Return the record of the device with serial number sn, if it is listed."""
     if isinstance(node, dict):
         if node.get("deviceID") is not None and str(node.get("snNum")) == sn:
-            return str(node["deviceID"])
+            return node
         for value in node.values():
-            found = _find_device_id(value, sn)
+            found = _find_device(value, sn)
             if found is not None:
                 return found
     elif isinstance(node, list):
         for value in node:
-            found = _find_device_id(value, sn)
+            found = _find_device(value, sn)
             if found is not None:
                 return found
     return None
@@ -396,13 +445,18 @@ class MeariAlloClient:
             _find_devices(parsed, found)
         return found
 
-    async def async_get_device_id(self, sn: str) -> str | None:
-        """Return the cloud deviceID of the device with serial number sn."""
+    async def async_get_device(self, sn: str) -> AlloDevice | None:
+        """Return the cloud record of the device with serial number sn."""
         parsed = await self._async_signed(
             "POST", "/v1/app/device/info/get", {"funSwitch": "1"}
         )
         self._check_code(parsed)
-        return _find_device_id(parsed, sn)
+        record = _find_device(parsed, sn)
+        if record is None:
+            return None
+        return AlloDevice(
+            str(record["deviceID"]), _parse_capabilities(record.get("capability"))
+        )
 
     async def async_get_latest_message(self, device_id: str) -> AlloMessage | None:
         """Return the newest message of one device, without consuming it."""

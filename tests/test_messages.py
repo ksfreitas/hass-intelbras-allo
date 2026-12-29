@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from custom_components.intelbras_allo.api import (
     AlloAuthError,
+    AlloDevice,
     AlloError,
     AlloMessage,
     MeariAlloClient,
@@ -73,19 +74,19 @@ class TestLatestMessage(unittest.TestCase):
             self._read({"resultCode": "1002"})
 
 
-class TestDeviceId(unittest.TestCase):
-    """Find the doorbell's deviceID by its serial number in the device list."""
+class TestDevice(unittest.TestCase):
+    """Find the doorbell's record by its serial number in the device list."""
 
     def setUp(self) -> None:
         self.client = MeariAlloClient(
             None, "apis-us-west.cloudedge360.com", "1001", "tok-secret-123"
         )
 
-    def _find(self, answer: dict) -> str | None:
-        """Run one device-id lookup with the signed call mocked."""
+    def _find(self, answer: dict) -> AlloDevice | None:
+        """Run one device lookup with the signed call mocked."""
         fake = AsyncMock(return_value=answer)
         with patch.object(self.client, "_async_signed", fake):
-            result = asyncio.run(self.client.async_get_device_id(SN))
+            result = asyncio.run(self.client.async_get_device(SN))
         fake.assert_awaited_once_with(
             "POST", "/v1/app/device/info/get", {"funSwitch": "1"}
         )
@@ -93,7 +94,18 @@ class TestDeviceId(unittest.TestCase):
 
     def test_finds_device_in_nested_answer(self) -> None:
         answer = {"result": {"homes": [{"devices": [{"snNum": SN, "deviceID": 4242}]}]}}
-        self.assertEqual(self._find(answer), DEVICE_ID)
+        self.assertEqual(self._find(answer).device_id, DEVICE_ID)
+
+    def test_capability_string_is_parsed(self) -> None:
+        capability = '{"ver":32,"caps":{"md":1,"pir":0,"pdt":0}}'
+        record = {"snNum": SN, "deviceID": 4242, "capability": capability}
+        device = self._find({"result": {"devices": [record]}})
+        self.assertEqual(device.capabilities, {"md": 1, "pir": 0, "pdt": 0, "ver": 32})
+
+    def test_invalid_capability_string_gives_no_capabilities(self) -> None:
+        record = {"snNum": SN, "deviceID": 4242, "capability": "not json"}
+        device = self._find({"result": {"devices": [record]}})
+        self.assertEqual(device.capabilities, {})
 
     def test_other_serial_gives_none(self) -> None:
         answer = {"result": {"devices": [{"snNum": "SN-TEST-2", "deviceID": 7}]}}
@@ -105,6 +117,36 @@ class TestDeviceId(unittest.TestCase):
     def test_auth_code_raises_auth_error(self) -> None:
         with self.assertRaises(AlloAuthError):
             self._find({"resultCode": "1023"})
+
+
+class TestSupport(unittest.TestCase):
+    """Derive motion and person support from the capability numbers."""
+
+    def test_video_motion_without_person(self) -> None:
+        device = AlloDevice(DEVICE_ID, {"md": 1, "pir": 0, "pdt": 0, "ver": 32})
+        self.assertTrue(device.supports_motion)
+        self.assertFalse(device.supports_person)
+
+    def test_infrared_sensor_gives_motion(self) -> None:
+        self.assertTrue(AlloDevice(DEVICE_ID, {"pir": 1}).supports_motion)
+
+    def test_empty_capabilities_support_neither(self) -> None:
+        device = AlloDevice(DEVICE_ID, {})
+        self.assertFalse(device.supports_motion)
+        self.assertFalse(device.supports_person)
+
+    def test_person_shape_gives_person(self) -> None:
+        self.assertTrue(AlloDevice(DEVICE_ID, {"pdt": 1, "ver": 32}).supports_person)
+
+    def test_person_shape_needs_firmware_12(self) -> None:
+        self.assertFalse(AlloDevice(DEVICE_ID, {"pdt": 1, "ver": 11}).supports_person)
+
+    def test_ai_type_gives_person(self) -> None:
+        self.assertTrue(AlloDevice(DEVICE_ID, {"idt": 2}).supports_person)
+
+    def test_negative_values_count_as_zero(self) -> None:
+        device = AlloDevice(DEVICE_ID, {"pdt": -1, "idt": -1, "ver": 32})
+        self.assertFalse(device.supports_person)
 
 
 def _coordinator() -> AlloCoordinator:
