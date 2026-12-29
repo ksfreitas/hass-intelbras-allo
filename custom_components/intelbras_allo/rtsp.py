@@ -424,6 +424,9 @@ class _Session:
                 for payload, marker in h264_access_unit(frame.data):
                     self._send_rtp(video, video.timestamp, marker, payload)
             elif frame.kind == "audio" and audio is not None:
+                if video is not None and not video_started:
+                    # Both tracks start together, so audio waits for the keyframe.
+                    continue
                 for start in range(0, len(frame.data), MAX_PAYLOAD):
                     chunk = frame.data[start : start + MAX_PAYLOAD]
                     self._send_rtp(audio, audio.timestamp, False, chunk)

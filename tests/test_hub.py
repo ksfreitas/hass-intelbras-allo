@@ -25,9 +25,11 @@ KEYFRAME = START + SPS + START + PPS + START + IDR_SLICE
 DELTA = START + P_SLICE
 
 
-def video(data: bytes, keyframe: bool = False) -> MediaFrame:
+def video(data: bytes, keyframe: bool = False, timestamp_ms: int = 0) -> MediaFrame:
     """Build one video frame."""
-    return MediaFrame(kind="video", data=data, timestamp_ms=0, keyframe=keyframe)
+    return MediaFrame(
+        kind="video", data=data, timestamp_ms=timestamp_ms, keyframe=keyframe
+    )
 
 
 class FakePpcsStream:
@@ -167,6 +169,47 @@ class TestAlloStreamHub(unittest.IsolatedAsyncioTestCase):
         assert frame is not None
         self.assertTrue(frame.keyframe)
         self.assertEqual(queue.qsize(), 0)
+
+    async def test_late_subscriber_gets_the_cached_keyframe_then_waits(self) -> None:
+        hub = self.make_hub()
+        await hub.subscribe()
+        hub._deliver(video(KEYFRAME, keyframe=True, timestamp_ms=1000))
+        hub._deliver(video(DELTA, timestamp_ms=1040))
+        hub._deliver(video(DELTA, timestamp_ms=1080))
+        late = await hub.subscribe()
+        cached = await next_item(late)
+        assert cached is not None
+        self.assertTrue(cached.keyframe)
+        self.assertEqual(cached.data, KEYFRAME)
+        # The keyframe is stamped with the time of the last video frame.
+        self.assertEqual(cached.timestamp_ms, 1080)
+        # Deltas are withheld: they depend on frames this subscriber never got.
+        hub._deliver(video(DELTA, timestamp_ms=1120))
+        self.assertTrue(late.empty())
+        hub._deliver(video(KEYFRAME, keyframe=True, timestamp_ms=6000))
+        frame = await next_item(late)
+        assert frame is not None
+        self.assertTrue(frame.keyframe)
+        self.assertEqual(frame.timestamp_ms, 6000)
+
+    async def test_idle_upstream_leaves_no_cached_keyframe(self) -> None:
+        hub = self.make_hub(idle_seconds=0.05)
+        queue = await hub.subscribe()
+        await wait_until(lambda: bool(FakePpcsStream.created))
+        old = FakePpcsStream.created[0]
+        hub._deliver(video(KEYFRAME, keyframe=True, timestamp_ms=1000))
+        hub.unsubscribe(queue)
+        self.assertTrue(await asyncio.to_thread(old.stopped.wait, 5))
+        await wait_until(lambda: hub._runner is not None and hub._runner.done())
+
+        FakePpcsStream.script = [video(KEYFRAME, keyframe=True, timestamp_ms=9000)]
+        late = await hub.subscribe()
+        # Nothing is cached until the new upstream sends its own keyframe.
+        self.assertTrue(late.empty())
+        frame = await next_item(late)
+        assert frame is not None
+        self.assertEqual(frame.timestamp_ms, 9000)
+        self.assertEqual(len(FakePpcsStream.created), 2)
 
 
 if __name__ == "__main__":

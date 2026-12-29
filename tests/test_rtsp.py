@@ -210,8 +210,10 @@ class TestRtspServer(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(client.close)
         return client
 
-    async def play_video(self, client: RtspClient, url: str) -> str:
-        """SETUP the video track over TCP, PLAY, and return the session id."""
+    async def play_video(
+        self, client: RtspClient, url: str, with_audio: bool = False
+    ) -> str:
+        """SETUP the video track over TCP (and audio if asked), PLAY, return the id."""
         status, headers, _ = await client.request(
             "SETUP",
             f"{url}/trackID=0",
@@ -219,6 +221,16 @@ class TestRtspServer(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(status, 200)
         session = headers["session"].split(";")[0]
+        if with_audio:
+            status, _, _ = await client.request(
+                "SETUP",
+                f"{url}/trackID=1",
+                [
+                    ("Transport", "RTP/AVP/TCP;unicast;interleaved=2-3"),
+                    ("Session", session),
+                ],
+            )
+            self.assertEqual(status, 200)
         status, _, _ = await client.request("PLAY", url, [("Session", session)])
         self.assertEqual(status, 200)
         return session
@@ -385,6 +397,29 @@ class TestRtspServer(unittest.IsolatedAsyncioTestCase):
         await client.close()
         await wait_until(lambda: len(source.unsubscribed) == 1)
         self.assertIs(source.unsubscribed[0], source.queues[0])
+
+    async def test_audio_before_the_first_keyframe_is_not_sent(self) -> None:
+        source = FakeSource()
+        server = await self.start_server({"hd": source})
+        client = await self.connect(server)
+        url = f"rtsp://127.0.0.1:{server.port}/hd"
+        await self.play_video(client, url, with_audio=True)
+        await wait_until(lambda: len(source.queues) == 1)
+
+        queue = source.queues[0]
+        queue.put_nowait(MediaFrame("audio", b"\x01" * 100, 990))
+        queue.put_nowait(MediaFrame("video", PFRAME, 1000))
+        queue.put_nowait(MediaFrame("video", KEYFRAME, 1010, keyframe=True))
+        queue.put_nowait(MediaFrame("audio", AUDIO, 1020))
+
+        marker = False
+        while not marker:
+            _, marker, _, _ = parse_rtp(await client.next_frame(0))
+        # The 100-byte audio sent before the keyframe is dropped, so the first
+        # audio packet is the first chunk of AUDIO, at timestamp 0.
+        payload_type, _, timestamp, payload = parse_rtp(await client.next_frame(2))
+        self.assertEqual((payload_type, timestamp), (0, 0))
+        self.assertEqual(payload, b"\x7f" * 1400)
 
     async def test_none_in_queue_closes_the_session(self) -> None:
         source = FakeSource()

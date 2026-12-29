@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 import contextlib
+from dataclasses import replace
 import logging
 import threading
 from typing import Any
@@ -83,6 +84,10 @@ class AlloStreamHub:
 
     It implements the FrameSource protocol of the RTSP server. A subscriber
     receives video only from a keyframe on, so no client starts on a delta frame.
+    A new subscriber gets the cached keyframe of the running upstream at once,
+    stamped with the time of the latest video frame, so it does not wait for the
+    next keyframe interval. Its live video still starts at the next keyframe. The
+    cached keyframe is dropped when the upstream ends.
     """
 
     def __init__(
@@ -104,13 +109,17 @@ class AlloStreamHub:
         self._session_delivered = False
         self._sps: bytes | None = None
         self._pps: bytes | None = None
+        # Last keyframe of the running upstream, and time of the last video frame.
+        self._keyframe: MediaFrame | None = None
+        self._video_ms: int = 0
         self._parameters_ready = asyncio.Event()
         self._closed = False
 
     async def subscribe(self) -> FrameQueue:
         """Return a queue of frames and start the upstream if it is not running.
 
-        The queue ends with None when the hub is closed.
+        If a keyframe is cached, the queue starts with it. The queue ends with None
+        when the hub is closed.
         """
         queue: FrameQueue = asyncio.Queue(maxsize=SUBSCRIBER_QUEUE_SIZE)
         if self._closed:
@@ -118,7 +127,10 @@ class AlloStreamHub:
             return queue
         loop = asyncio.get_running_loop()
         self._loop = loop
+        # The subscriber still waits for the next keyframe before live video.
         self._subscribers[queue] = True
+        if self._keyframe is not None:
+            queue.put_nowait(replace(self._keyframe, timestamp_ms=self._video_ms))
         self._cancel_idle()
         if self._runner is None or self._runner.done():
             self._runner = loop.create_task(
@@ -247,6 +259,8 @@ class AlloStreamHub:
             raise
         finally:
             self._stream = None
+            # The upstream is gone, so its cached picture must not reach new clients.
+            self._keyframe = None
 
     def _deliver(self, frame: MediaFrame) -> None:
         """Pass one frame from the upstream to the subscribers. Runs on the loop."""
@@ -254,7 +268,10 @@ class AlloStreamHub:
             return
         self._session_delivered = True
         is_video = frame.kind == "video"
+        if is_video:
+            self._video_ms = frame.timestamp_ms
         if is_video and frame.keyframe:
+            self._keyframe = frame
             self._remember_parameter_sets(frame.data)
         for queue, waiting in list(self._subscribers.items()):
             if is_video and waiting and not frame.keyframe:
