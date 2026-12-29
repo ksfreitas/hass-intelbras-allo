@@ -1,5 +1,7 @@
 # Intelbras Allo for Home Assistant
 
+<p align="center"><img src="assets/icon.svg" width="128" alt="Intelbras Allo icon"></p>
+
 A custom integration for the **Intelbras Allo** Wi-Fi video doorbell. It talks to
 the Allo cloud (Meari / CloudEdge) to open the gate relay and to read device
 status. It is an unofficial, community project.
