@@ -51,9 +51,7 @@
     },
     "binary_sensor": {
       "connectivity": { "name": "Conectividade" },
-      "relay_enabled": { "name": "Relé habilitado" },
-      "motion": { "name": "Movimento" },
-      "person": { "name": "Pessoa" }
+      "relay_enabled": { "name": "Relé habilitado" }
     },
     "event": {
       "doorbell": {

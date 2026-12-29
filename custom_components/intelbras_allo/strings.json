@@ -51,9 +51,7 @@
     },
     "binary_sensor": {
       "connectivity": { "name": "Connectivity" },
-      "relay_enabled": { "name": "Relay enabled" },
-      "motion": { "name": "Motion" },
-      "person": { "name": "Person" }
+      "relay_enabled": { "name": "Relay enabled" }
     },
     "event": {
       "doorbell": {
