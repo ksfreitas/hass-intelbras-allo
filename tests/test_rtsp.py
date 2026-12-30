@@ -178,6 +178,13 @@ class TestSdpAndPacketization(unittest.TestCase):
         ):
             self.assertIn(line, sdp)
 
+    def test_sdp_without_audio_has_only_the_video_track(self) -> None:
+        sdp = build_sdp(SPS, PPS, audio=False)
+        self.assertNotIn("m=audio", sdp)
+        self.assertNotIn("a=control:trackID=1", sdp)
+        self.assertIn("m=video 0 RTP/AVP 96", sdp)
+        self.assertIn("a=control:trackID=0", sdp)
+
     def test_split_annexb_handles_three_and_four_byte_start_codes(self) -> None:
         data = b"\x00\x00\x00\x01" + SPS + b"\x00\x00\x01" + PPS + b"\x00\x00\x00\x01"
         self.assertEqual(split_annexb(data + IDR), [SPS, PPS, IDR])
@@ -199,8 +206,9 @@ class TestRtspServer(unittest.IsolatedAsyncioTestCase):
         self,
         sources: dict[str, FakeSource],
         credentials: tuple[str, str] | None = None,
+        audio: bool = True,
     ) -> RtspServer:
-        server = RtspServer(sources, "127.0.0.1", 0, credentials)
+        server = RtspServer(sources, "127.0.0.1", 0, credentials, audio=audio)
         await server.start()
         self.addAsyncCleanup(server.stop)
         return server
@@ -420,6 +428,30 @@ class TestRtspServer(unittest.IsolatedAsyncioTestCase):
         payload_type, _, timestamp, payload = parse_rtp(await client.next_frame(2))
         self.assertEqual((payload_type, timestamp), (0, 0))
         self.assertEqual(payload, b"\x7f" * 1400)
+
+    async def test_audio_off_refuses_the_audio_track_and_plays_video(self) -> None:
+        source = FakeSource()
+        server = await self.start_server({"hd": source}, audio=False)
+        client = await self.connect(server)
+        url = f"rtsp://127.0.0.1:{server.port}/hd"
+
+        status, _, _ = await client.request(
+            "SETUP",
+            f"{url}/trackID=1",
+            [("Transport", "RTP/AVP/TCP;unicast;interleaved=2-3")],
+        )
+        self.assertEqual(status, 404)
+
+        await self.play_video(client, url)
+        await wait_until(lambda: len(source.queues) == 1)
+        queue = source.queues[0]
+        queue.put_nowait(MediaFrame("video", KEYFRAME, 1000, keyframe=True))
+        payloads: list[bytes] = []
+        marker = False
+        while not marker:
+            _, marker, _, payload = parse_rtp(await client.next_frame(0))
+            payloads.append(payload)
+        self.assertEqual(depacketize(payloads), [SPS, PPS, IDR])
 
     async def test_none_in_queue_closes_the_session(self) -> None:
         source = FakeSource()

@@ -15,6 +15,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import MeariAlloClient
 from .const import (
     CONF_API_HOST,
+    CONF_CAMERA_AUDIO,
     CONF_CAMERA_QUALITY,
     CONF_RTSP_EXPOSE,
     CONF_RTSP_PASSWORD,
@@ -23,6 +24,7 @@ from .const import (
     CONF_SN,
     CONF_USER_ID,
     CONF_USER_TOKEN,
+    DEFAULT_CAMERA_AUDIO,
     DEFAULT_CAMERA_QUALITY,
     DEFAULT_RTSP_PORT,
     DOMAIN,
@@ -121,6 +123,7 @@ async def _async_start_server(
     start. Exposing falls back to this machine only when the port is taken or
     the credentials are missing, so the video never goes out without a password.
     """
+    audio = bool(options.get(CONF_CAMERA_AUDIO, DEFAULT_CAMERA_AUDIO))
     if options.get(CONF_RTSP_EXPOSE):
         port = int(options.get(CONF_RTSP_PORT, DEFAULT_RTSP_PORT))
         username = str(options.get(CONF_RTSP_USERNAME, "")).strip()
@@ -132,7 +135,7 @@ async def _async_start_server(
         else:
             credentials = (username, password)
             server = RtspServer(
-                hubs, RTSP_EXPOSED_HOST, port, credentials=credentials
+                hubs, RTSP_EXPOSED_HOST, port, credentials=credentials, audio=audio
             )
             try:
                 await server.start()
@@ -144,7 +147,7 @@ async def _async_start_server(
                 )
             else:
                 return server, credentials
-    local = RtspServer(hubs, RTSP_LOCAL_HOST, 0)
+    local = RtspServer(hubs, RTSP_LOCAL_HOST, 0, audio=audio)
     try:
         await local.start()
     except OSError as err:

@@ -111,6 +111,8 @@ The camera shows SD (360p) by default. To show HD (1080p) instead, go to
 changes the Home Assistant camera. It does not affect the `/hd` and `/sd`
 streams, which the RTSP server serves to other apps either way.
 
+The camera has the doorbell's sound by default. Turn off **Camera audio** under **Live video** to remove it from the Home Assistant camera and from the RTSP streams; the video is not affected.
+
 To let a DVR or another app open the video, enable the option:
 
 1. Go to **Settings > Devices & services > Intelbras Allo**, then **Configure**.

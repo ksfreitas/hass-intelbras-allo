@@ -6,7 +6,10 @@ import voluptuous as vol
 
 from custom_components.intelbras_allo import _stream_url
 from custom_components.intelbras_allo.config_flow import _video_schema
-from custom_components.intelbras_allo.const import CONF_CAMERA_QUALITY
+from custom_components.intelbras_allo.const import (
+    CONF_CAMERA_AUDIO,
+    CONF_CAMERA_QUALITY,
+)
 
 
 class TestStreamUrl(unittest.TestCase):
@@ -39,6 +42,14 @@ class TestVideoSchema(unittest.TestCase):
     def test_invalid_quality_is_rejected(self) -> None:
         with self.assertRaises(vol.Invalid):
             _video_schema({})({CONF_CAMERA_QUALITY: "4k"})
+
+    def test_camera_audio_defaults_to_on(self) -> None:
+        result = _video_schema({})({})
+        self.assertTrue(result[CONF_CAMERA_AUDIO])
+
+    def test_saved_camera_audio_off_is_kept(self) -> None:
+        result = _video_schema({CONF_CAMERA_AUDIO: False})({})
+        self.assertFalse(result[CONF_CAMERA_AUDIO])
 
 
 if __name__ == "__main__":

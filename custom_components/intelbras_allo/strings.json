@@ -41,9 +41,10 @@
     "step": {
       "init": {
         "title": "Live video",
-        "description": "The quality applies to the Home Assistant camera. Turn on \"Serve on the network\" to let a DVR or another app open the video over RTSP; the streams are /hd (1080p) and /sd (360p), for example {url}. The password is sent with RTSP digest authentication, but the video is not encrypted: keep the port on your local network and do not forward it on the router.",
+        "description": "The quality applies to the Home Assistant camera. Turn off \"Camera audio\" to remove the doorbell's sound from the camera and from the network streams. Turn on \"Serve on the network\" to let a DVR or another app open the video over RTSP; the streams are /hd (1080p) and /sd (360p), for example {url}. The password is sent with RTSP digest authentication, but the video is not encrypted: keep the port on your local network and do not forward it on the router.",
         "data": {
           "camera_quality": "Camera quality",
+          "camera_audio": "Camera audio",
           "expose_rtsp": "Serve on the network",
           "rtsp_port": "RTSP port",
           "rtsp_username": "RTSP username",

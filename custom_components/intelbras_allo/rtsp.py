@@ -1,7 +1,7 @@
 """Minimal RTSP 1.0 server for one doorbell camera.
 
-Serves an H.264 video track (RTP payload type 96) and a G.711 mu-law audio
-track (payload type 0) to ffmpeg, go2rtc and Dahua DVRs. Only asyncio streams
+Serves an H.264 video track (RTP payload type 96) and an optional G.711 mu-law
+audio track (payload type 0) to ffmpeg, go2rtc and Dahua DVRs. Only asyncio streams
 and sockets are used. Every stream comes from a FrameSource, and each PLAY
 takes its own subscription.
 """
@@ -121,8 +121,8 @@ def h264_access_unit(data: bytes) -> list[tuple[bytes, bool]]:
     return [(payload, index == last) for index, payload in enumerate(payloads)]
 
 
-def build_sdp(sps: bytes, pps: bytes) -> str:
-    """Build the SDP for one H.264 video track and one PCMU audio track."""
+def build_sdp(sps: bytes, pps: bytes, audio: bool = True) -> str:
+    """Build the SDP for one H.264 video track and an optional PCMU audio track."""
     profile_level_id = sps[1:4].hex().upper()
     sprop = (
         f"{base64.b64encode(sps).decode()},{base64.b64encode(pps).decode()}"
@@ -143,11 +143,16 @@ def build_sdp(sps: bytes, pps: bytes) -> str:
         f"a=rtpmap:{VIDEO_PAYLOAD_TYPE} H264/{VIDEO_CLOCK_RATE}",
         f"a=fmtp:{VIDEO_PAYLOAD_TYPE} {fmtp}",
         f"a=control:trackID={VIDEO_TRACK}",
-        f"m=audio 0 RTP/AVP {AUDIO_PAYLOAD_TYPE}",
-        "c=IN IP4 0.0.0.0",
-        f"a=rtpmap:{AUDIO_PAYLOAD_TYPE} PCMU/8000",
-        f"a=control:trackID={AUDIO_TRACK}",
     ]
+    if audio:
+        lines.extend(
+            [
+                f"m=audio 0 RTP/AVP {AUDIO_PAYLOAD_TYPE}",
+                "c=IN IP4 0.0.0.0",
+                f"a=rtpmap:{AUDIO_PAYLOAD_TYPE} PCMU/8000",
+                f"a=control:trackID={AUDIO_TRACK}",
+            ]
+        )
     return "\r\n".join(lines) + "\r\n"
 
 
@@ -504,11 +509,13 @@ class RtspServer:
         host: str,
         port: int,
         credentials: tuple[str, str] | None = None,
+        audio: bool = True,
     ) -> None:
         self._sources = dict(sources)
         self._host = host
         self._requested_port = port
         self._credentials = credentials
+        self._audio = audio
         self._server: asyncio.Server | None = None
         self._bound_port = port
         self._clients: set[asyncio.Task[None]] = set()
@@ -640,7 +647,7 @@ class RtspServer:
         if params is None or len(params[0]) < 4 or not params[1]:
             return _reply(request.cseq, 503)
         base = request.url if request.url.endswith("/") else request.url + "/"
-        body = build_sdp(params[0], params[1]).encode("ascii")
+        body = build_sdp(params[0], params[1], self._audio).encode("ascii")
         headers = [("Content-Base", base), ("Content-Type", "application/sdp")]
         return _reply(request.cseq, 200, headers, body)
 
@@ -648,7 +655,8 @@ class RtspServer:
         """Add one track to the connection's session, creating it if needed."""
         key, track_id = _split_url(request.url)
         index = VIDEO_TRACK if track_id is None else track_id
-        if key not in self._sources or index not in (VIDEO_TRACK, AUDIO_TRACK):
+        allowed = (VIDEO_TRACK, AUDIO_TRACK) if self._audio else (VIDEO_TRACK,)
+        if key not in self._sources or index not in allowed:
             return _reply(request.cseq, 404)
         session = conn.session
         if "session" in request.headers:

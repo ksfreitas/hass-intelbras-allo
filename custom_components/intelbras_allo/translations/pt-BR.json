@@ -41,9 +41,10 @@
     "step": {
       "init": {
         "title": "Vídeo ao vivo",
-        "description": "A qualidade escolhida vale para a câmera do Home Assistant. Ative \"Disponibilizar na rede\" para um DVR ou outro aplicativo abrir o vídeo por RTSP; os fluxos são /hd (1080p) e /sd (360p), por exemplo {url}. A senha é enviada com autenticação digest do RTSP, mas o vídeo não é criptografado: mantenha a porta na sua rede local e não a encaminhe no roteador.",
+        "description": "A qualidade escolhida vale para a câmera do Home Assistant. Desative \"Áudio da câmera\" para retirar o som do interfone da câmera e dos fluxos na rede. Ative \"Disponibilizar na rede\" para um DVR ou outro aplicativo abrir o vídeo por RTSP; os fluxos são /hd (1080p) e /sd (360p), por exemplo {url}. A senha é enviada com autenticação digest do RTSP, mas o vídeo não é criptografado: mantenha a porta na sua rede local e não a encaminhe no roteador.",
         "data": {
           "camera_quality": "Qualidade da câmera",
+          "camera_audio": "Áudio da câmera",
           "expose_rtsp": "Disponibilizar na rede",
           "rtsp_port": "Porta RTSP",
           "rtsp_username": "Usuário RTSP",

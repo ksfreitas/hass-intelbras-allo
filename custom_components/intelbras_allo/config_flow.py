@@ -40,6 +40,7 @@ from .api import (
 )
 from .const import (
     CONF_API_HOST,
+    CONF_CAMERA_AUDIO,
     CONF_CAMERA_QUALITY,
     CONF_COUNTRY_CODE,
     CONF_EMAIL_ADDRESS,
@@ -51,6 +52,7 @@ from .const import (
     CONF_SN,
     CONF_USER_ID,
     CONF_USER_TOKEN,
+    DEFAULT_CAMERA_AUDIO,
     DEFAULT_CAMERA_QUALITY,
     DEFAULT_COUNTRY_CODE,
     DEFAULT_NAME,
@@ -281,6 +283,10 @@ def _video_schema(current: Mapping[str, Any]) -> vol.Schema:
                 )
             ),
             vol.Required(
+                CONF_CAMERA_AUDIO,
+                default=bool(current.get(CONF_CAMERA_AUDIO, DEFAULT_CAMERA_AUDIO)),
+            ): BooleanSelector(),
+            vol.Required(
                 CONF_RTSP_EXPOSE,
                 default=bool(current.get(CONF_RTSP_EXPOSE, DEFAULT_RTSP_EXPOSE)),
             ): BooleanSelector(),
@@ -318,6 +324,7 @@ class AlloOptionsFlow(OptionsFlowWithReload):
                 return self.async_create_entry(
                     data={
                         CONF_CAMERA_QUALITY: user_input[CONF_CAMERA_QUALITY],
+                        CONF_CAMERA_AUDIO: bool(user_input[CONF_CAMERA_AUDIO]),
                         CONF_RTSP_EXPOSE: expose,
                         CONF_RTSP_PORT: int(user_input[CONF_RTSP_PORT]),
                         CONF_RTSP_USERNAME: username,

@@ -98,3 +98,6 @@ VIDEO_QUALITIES: Final = ("hd", "sd")
 # Stream that the Home Assistant camera entity shows, one of VIDEO_QUALITIES.
 CONF_CAMERA_QUALITY: Final = "camera_quality"
 DEFAULT_CAMERA_QUALITY: Final = "sd"
+# Whether the video streams carry the doorbell's audio.
+CONF_CAMERA_AUDIO: Final = "camera_audio"
+DEFAULT_CAMERA_AUDIO: Final = True
