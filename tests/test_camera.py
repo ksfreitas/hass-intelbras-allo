@@ -14,7 +14,7 @@ from custom_components.intelbras_allo.camera import (
 GRAB = "custom_components.intelbras_allo.camera.async_get_image"
 LOGGER = "custom_components.intelbras_allo.camera"
 URL = "rtsp://x"
-GRAB_ARGS = f"-rtsp_transport tcp -i {URL}"
+GRAB_ARGS = f"-rtsp_transport tcp -threads 1 -i {URL}"
 
 
 class TestAlloCameraImage(unittest.IsolatedAsyncioTestCase):
@@ -25,7 +25,8 @@ class TestAlloCameraImage(unittest.IsolatedAsyncioTestCase):
         self.grab = patcher.start()
         self.addCleanup(patcher.stop)
 
-    def make_camera(self) -> AlloCamera:
+    @staticmethod
+    def make_camera() -> AlloCamera:
         coordinator = SimpleNamespace(
             sn="x",
             data={},
@@ -38,7 +39,8 @@ class TestAlloCameraImage(unittest.IsolatedAsyncioTestCase):
         )
         return camera
 
-    def age_cache(self, camera: AlloCamera, image: bytes) -> None:
+    @staticmethod
+    def age_cache(camera: AlloCamera, image: bytes) -> None:
         """Set a cached image that is older than the maximum age."""
         camera._image = image
         camera._image_time = time.monotonic() - THUMBNAIL_MAX_AGE_SECONDS - 1
@@ -57,7 +59,7 @@ class TestAlloCameraImage(unittest.IsolatedAsyncioTestCase):
     async def test_old_cache_is_served_while_one_refresh_runs(self) -> None:
         release = asyncio.Event()
 
-        async def slow_grab(*args: object) -> bytes:
+        async def slow_grab(*_args: object) -> bytes:
             await release.wait()
             return b"new"
 

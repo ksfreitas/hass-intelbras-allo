@@ -89,7 +89,12 @@ class AlloCamera(AlloEntity, Camera):
             return None
         # haffmpeg appends extra_cmd after "-i", so input options go in the source.
         try:
-            image = await async_get_image(self.hass, f"-rtsp_transport tcp -i {url}")
+            # With several decoding threads ffmpeg holds back one frame per thread, so a
+            # doorbell that sends only a keyframe every few seconds takes many seconds
+            # to give one picture.
+            image = await async_get_image(
+                self.hass, f"-rtsp_transport tcp -threads 1 -i {url}"
+            )
         except Exception as err:  # noqa: BLE001 - any failure means no picture
             # The URL holds the password, so log only the exception class.
             _LOGGER.debug("Thumbnail grab failed: %s", type(err).__name__)
