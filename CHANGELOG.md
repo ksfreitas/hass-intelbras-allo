@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-30
+### Added
+- Reconfigure: change the password or the account of an entry without removing the integration.
+- Session token option (user ID, session token and server) as an alternative to e-mail and password.
+### Changed
+- Setup and reauthentication start by asking how to sign in.
+- Reauthentication checks that the account can see the configured doorbell.
+### Fixed
+- Errors from reading or changing the device state no longer include request or response details.
+
 ## 0.10.0 - 2026-12-30
 ### Added
 - Night vision select (Automatic, Day or Night) for doorbells that declare the day/night mode.

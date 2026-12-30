@@ -42,13 +42,13 @@ platform). It was developed against an Allo doorbell reporting firmware `4.0.7`.
 
 ## Sign in
 
-Add the integration and sign in with the e-mail and password of your Allo app
-account. Home Assistant finds the region, signs in the same way the app does and
-lists your devices. If none is listed, it asks for the serial number (SN).
+Add the integration, choose **E-mail and password** and sign in with your Allo
+app account. Home Assistant finds the region, signs in the same way the app does
+and lists your devices. If none is listed, it asks for the serial number (SN).
 
 The password is not stored: only the account token is kept, and each request is
-signed with it. If the cloud stops accepting the token, Home Assistant asks for
-the password again.
+signed with it. If the cloud stops accepting the token, Home Assistant asks you
+to sign in again.
 
 The cloud may allow only one session per account. To keep your phone signed in,
 create a second Allo account, share the doorbell with it and use that account
@@ -58,6 +58,23 @@ here.
 > dedicated to Home Assistant (preferably one the doorbell is shared with) and do
 > not log it in on any phone or other app. Logging in to that account anywhere
 > else breaks the integration until you sign in again in Home Assistant.
+
+### Change the account
+
+To change the password, or to use another account that can see the same
+doorbell, open the integration entry and choose **Reconfigure** from its menu.
+The entities and options are kept, and there is no need to remove the
+integration.
+
+### Session token (advanced)
+
+Instead of e-mail and password you can enter an existing session: the user ID,
+the session token and the server (`apis-us-west.cloudedge360.com` by default).
+All three must belong to the same session. The server must be a
+`cloudedge360.com` address; when you change an existing entry, the server
+already saved is also accepted. This option is offered when you add the
+integration, on **Reconfigure** and when Home Assistant asks you to sign in
+again. The token gives full access to the account: do not share it.
 
 ## Installation
 

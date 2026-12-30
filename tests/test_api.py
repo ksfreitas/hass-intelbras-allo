@@ -7,11 +7,15 @@ import hmac
 import json
 import unittest
 from datetime import datetime
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qsl, urlsplit
 
+import aiohttp
+
+# noinspection PyProtectedMember
 from custom_components.intelbras_allo.api import (
     _JWT_HEADER,
+    AlloError,
     MeariAlloClient,
     _find_devices,
     encrypt_account,
@@ -126,6 +130,63 @@ class TestLoginHelpers(unittest.TestCase):
             found,
         )
         self.assertEqual(found, {"sn1": "Gate", "sn2": "sn2"})
+
+
+class TestCloudErrors(unittest.IsolatedAsyncioTestCase):
+    """Cloud errors must not echo the session token or the response body."""
+
+    def setUp(self) -> None:
+        self.token = "test-token"
+
+    def _client(self, session: MagicMock) -> MeariAlloClient:
+        """Return a client that sends its requests through the given session."""
+        return MeariAlloClient(
+            session, "apis-us-west.cloudedge360.com", "1001", self.token
+        )
+
+    def _failing_session(self) -> MagicMock:
+        """Return a session whose requests fail with an error naming the token."""
+        error = aiohttp.ClientError(f"connection reset while sending {self.token}")
+        session = MagicMock()
+        session.get.side_effect = error
+        session.post.side_effect = error
+        return session
+
+    @staticmethod
+    def _answering_session(body: str) -> MagicMock:
+        """Return a session whose requests answer with the given body text."""
+        response = MagicMock()
+        response.text = AsyncMock(return_value=body)
+        session = MagicMock()
+        session.get.return_value.__aenter__.return_value = response
+        session.post.return_value.__aenter__.return_value = response
+        return session
+
+    async def test_shadow_request_error_hides_token(self) -> None:
+        client = self._client(self._failing_session())
+        with self.assertRaises(AlloError) as ctx:
+            await client.async_get_shadow("SN1")
+        self.assertNotIn(self.token, str(ctx.exception))
+
+    async def test_set_dp_request_error_hides_token(self) -> None:
+        client = self._client(self._failing_session())
+        with self.assertRaises(AlloError) as ctx:
+            await client.async_set_dp("SN1", {"101": 1})
+        self.assertNotIn(self.token, str(ctx.exception))
+
+    async def test_shadow_non_json_hides_response_text(self) -> None:
+        body = f"<html>gateway error for {self.token}</html>"
+        client = self._client(self._answering_session(body))
+        with self.assertRaises(AlloError) as ctx:
+            await client.async_get_shadow("SN1")
+        self.assertNotIn(self.token, str(ctx.exception))
+
+    async def test_set_dp_non_json_hides_response_text(self) -> None:
+        body = f"<html>gateway error for {self.token}</html>"
+        client = self._client(self._answering_session(body))
+        with self.assertRaises(AlloError) as ctx:
+            await client.async_set_dp("SN1", {"101": 1})
+        self.assertNotIn(self.token, str(ctx.exception))
 
 
 if __name__ == "__main__":

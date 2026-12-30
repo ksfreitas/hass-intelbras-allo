@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import logging
+import re
 import secrets
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
@@ -52,6 +55,7 @@ from .const import (
     CONF_SN,
     CONF_USER_ID,
     CONF_USER_TOKEN,
+    DEFAULT_API_HOST,
     DEFAULT_CAMERA_AUDIO,
     DEFAULT_CAMERA_QUALITY,
     DEFAULT_COUNTRY_CODE,
@@ -71,10 +75,17 @@ _LOGGER = logging.getLogger(__name__)
 
 CONF_PASSWORD_FIELD = "password"
 
+# Menu entries; each one is also the id of the step that it opens.
+MENU_OPTIONS = ["password", "token"]
+
+# The session token is sent to the server, so only cloud names are accepted.
+API_HOST_SUFFIX = ".cloudedge360.com"
+HOST_PATTERN = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*")
+
 PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 EMAIL_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.EMAIL))
 
-STEP_USER_SCHEMA = vol.Schema(
+STEP_PASSWORD_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_EMAIL_ADDRESS): EMAIL_SELECTOR,
         vol.Required(CONF_PASSWORD_FIELD): PASSWORD_SELECTOR,
@@ -83,11 +94,41 @@ STEP_USER_SCHEMA = vol.Schema(
     }
 )
 
+STEP_TOKEN_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_USER_ID): str,
+        vol.Required(CONF_USER_TOKEN): PASSWORD_SELECTOR,
+        vol.Required(CONF_API_HOST, default=DEFAULT_API_HOST): str,
+    }
+)
+
+
+def _suggest(values: Mapping[str, Any], *keys: str) -> dict[str, Any]:
+    """Pick the values that may prefill a form. Secrets are never listed."""
+    return {key: values[key] for key in keys if key in values}
+
+
+def _normalize_host(value: str) -> str:
+    return value.strip().lower().removeprefix("https://").strip("/")
+
+
+def _is_allowed_host(host: str, saved: str | None) -> bool:
+    """Accept a cloud server name, or the one that the entry already uses."""
+    if saved and host == saved:
+        return True
+    return host.endswith(API_HOST_SUFFIX) and HOST_PATTERN.fullmatch(host) is not None
+
+
+def _is_header_value(value: str) -> bool:
+    """Tell whether a typed value is non-empty printable ASCII without spaces."""
+    return bool(value) and value.isascii() and value.isprintable() and " " not in value
+
 
 class AlloConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Log in with the Allo account and add one device.
+    """Get a cloud session for one doorbell, by password or by session token.
 
-    The password is used only to obtain the account token and is not stored.
+    The same steps add an entry, reconfigure it and sign it in again. The
+    password is used only to obtain the account token and is not stored.
     """
 
     VERSION = 1
@@ -105,6 +146,14 @@ class AlloConfigFlow(ConfigFlow, domain=DOMAIN):
             self._session.user_id,
             self._session.user_token,
         )
+
+    def _entry_to_update(self) -> ConfigEntry | None:
+        """Return the entry being reconfigured or signed in again, if any."""
+        if self.source == SOURCE_REAUTH:
+            return self._get_reauth_entry()
+        if self.source == SOURCE_RECONFIGURE:
+            return self._get_reconfigure_entry()
+        return None
 
     async def _async_try_login(
         self, account: dict[str, str], password: str
@@ -129,6 +178,21 @@ class AlloConfigFlow(ConfigFlow, domain=DOMAIN):
             return "unknown"
         return None
 
+    async def _async_check_token(self) -> str | None:
+        """Probe a typed token. Return an error key, or None when it is accepted.
+
+        The device list hides rejections, so it cannot be used for this.
+        """
+        try:
+            await self._client().async_get_push_config()
+        except AlloAuthError as err:
+            _LOGGER.warning("Allo token rejected: %s", err)
+            return "invalid_token"
+        except AlloError as err:
+            _LOGGER.warning("Could not check the Allo token: %s", err)
+            return "cannot_connect"
+        return None
+
     async def _async_create(self, sn: str) -> ConfigFlowResult | None:
         """Validate the device and create the entry, or return None."""
         assert self._session is not None
@@ -150,11 +214,80 @@ class AlloConfigFlow(ConfigFlow, domain=DOMAIN):
             },
         )
 
+    async def _async_discover(self) -> ConfigFlowResult:
+        """Add the only device of the account, or ask which one."""
+        self._devices = await self._client().async_list_devices()
+        if len(self._devices) == 1:
+            result = await self._async_create(next(iter(self._devices)))
+            if result is not None:
+                return result
+        if len(self._devices) > 1:
+            return await self.async_step_device()
+        return await self.async_step_serial()
+
+    async def _async_update_entry(
+        self, entry: ConfigEntry, rejected: str
+    ) -> ConfigFlowResult | str:
+        """Save the new session if it can read the doorbell of the entry.
+
+        Return the abort result, or an error key to show on the form.
+        """
+        assert self._session is not None
+        sn = entry.data[CONF_SN]
+        client = self._client()
+        devices = await client.async_list_devices()
+        if devices and sn not in devices:
+            return "wrong_account"
+        try:
+            await client.async_get_shadow(sn)
+        except AlloAuthError as err:
+            _LOGGER.warning("Allo session rejected: %s", err)
+            return rejected
+        except AlloError as err:
+            _LOGGER.warning("Could not read the Allo device: %s", err)
+            return "cannot_read_device"
+        # Replace all the data: a token session must drop the old account keys.
+        return self.async_update_reload_and_abort(
+            entry,
+            data={
+                **self._account,
+                CONF_API_HOST: self._session.host,
+                CONF_USER_ID: self._session.user_id,
+                CONF_USER_TOKEN: self._session.user_token,
+                CONF_SN: sn,
+            },
+        )
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for the Allo account and find its devices."""
+        """Ask how to sign in."""
+        return self.async_show_menu(step_id="user", menu_options=MENU_OPTIONS)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Replace the session of an entry, asking how to sign in."""
+        return self.async_show_menu(step_id="reconfigure", menu_options=MENU_OPTIONS)
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """The cloud rejected the token: sign in again."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask how to sign in again."""
+        return self.async_show_menu(step_id="reauth_confirm", menu_options=MENU_OPTIONS)
+
+    async def async_step_password(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Sign in with the e-mail and password of the Allo account."""
         errors: dict[str, str] = {}
+        entry = self._entry_to_update()
         if user_input is not None:
             account = {
                 CONF_EMAIL_ADDRESS: user_input[CONF_EMAIL_ADDRESS].strip(),
@@ -166,17 +299,60 @@ class AlloConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             if error is None:
                 self._account = account
-                self._devices = await self._client().async_list_devices()
-                if len(self._devices) == 1:
-                    result = await self._async_create(next(iter(self._devices)))
-                    if result is not None:
-                        return result
-                if len(self._devices) > 1:
-                    return await self.async_step_device()
-                return await self.async_step_serial()
+                if entry is None:
+                    return await self._async_discover()
+                result = await self._async_update_entry(entry, "invalid_auth")
+                if not isinstance(result, str):
+                    return result
+                error = result
             errors["base"] = error
+        current = user_input or (entry.data if entry else {})
         return self.async_show_form(
-            step_id="user", data_schema=STEP_USER_SCHEMA, errors=errors
+            step_id="password",
+            data_schema=self.add_suggested_values_to_schema(
+                STEP_PASSWORD_SCHEMA,
+                _suggest(
+                    current, CONF_EMAIL_ADDRESS, CONF_COUNTRY_CODE, CONF_PHONE_CODE
+                ),
+            ),
+            errors=errors,
+        )
+
+    async def async_step_token(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Use an existing session: user ID, session token and server."""
+        errors: dict[str, str] = {}
+        entry = self._entry_to_update()
+        if user_input is not None:
+            user_id = user_input[CONF_USER_ID].strip()
+            token = user_input[CONF_USER_TOKEN].strip()
+            host = _normalize_host(user_input[CONF_API_HOST])
+            saved = entry.data.get(CONF_API_HOST) if entry else None
+            error: str | None
+            if not (_is_header_value(user_id) and _is_header_value(token)):
+                error = "invalid_token"
+            elif not _is_allowed_host(host, saved):
+                error = "invalid_host"
+            else:
+                self._session = AlloSession(host, user_id, token)
+                self._account = {}
+                error = await self._async_check_token()
+                if error is None:
+                    if entry is None:
+                        return await self._async_discover()
+                    result = await self._async_update_entry(entry, "invalid_token")
+                    if not isinstance(result, str):
+                        return result
+                    error = result
+            errors["base"] = error
+        current = user_input or (entry.data if entry else {})
+        return self.async_show_form(
+            step_id="token",
+            data_schema=self.add_suggested_values_to_schema(
+                STEP_TOKEN_SCHEMA, _suggest(current, CONF_USER_ID, CONF_API_HOST)
+            ),
+            errors=errors,
         )
 
     async def async_step_device(
@@ -208,41 +384,6 @@ class AlloConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="serial",
             data_schema=vol.Schema({vol.Required(CONF_SN): str}),
-            errors=errors,
-        )
-
-    async def async_step_reauth(
-        self, entry_data: Mapping[str, Any]
-    ) -> ConfigFlowResult:
-        """The cloud rejected the token: ask for the password again."""
-        return await self.async_step_reauth_confirm()
-
-    async def async_step_reauth_confirm(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
-        entry = self._get_reauth_entry()
-        if user_input is not None:
-            error = await self._async_try_login(
-                dict(entry.data), user_input[CONF_PASSWORD_FIELD]
-            )
-            if error is None:
-                assert self._session is not None
-                return self.async_update_reload_and_abort(
-                    entry,
-                    data_updates={
-                        CONF_API_HOST: self._session.host,
-                        CONF_USER_ID: self._session.user_id,
-                        CONF_USER_TOKEN: self._session.user_token,
-                    },
-                )
-            errors["base"] = error
-        return self.async_show_form(
-            step_id="reauth_confirm",
-            data_schema=vol.Schema(
-                {vol.Required(CONF_PASSWORD_FIELD): PASSWORD_SELECTOR}
-            ),
-            description_placeholders={"email": entry.data[CONF_EMAIL_ADDRESS]},
             errors=errors,
         )
 

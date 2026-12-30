@@ -3,12 +3,37 @@
     "step": {
       "user": {
         "title": "Intelbras Allo",
+        "description": "Choose how to sign in.",
+        "menu_options": {
+          "password": "E-mail and password",
+          "token": "Session token (advanced)"
+        }
+      },
+      "password": {
+        "title": "Intelbras Allo",
         "description": "Sign in with your Allo app account. The password is only used to sign in and is not stored. The cloud may allow one session per account: a second account that the doorbell is shared with keeps your phone signed in.",
         "data": {
           "email": "E-mail",
           "password": "Password",
           "country_code": "Country (ISO code)",
           "phone_code": "Phone code"
+        }
+      },
+      "token": {
+        "title": "Session token",
+        "description": "For advanced users who already have a session. The three values must belong to the same session. The token gives full access to the account: do not share it.",
+        "data": {
+          "user_id": "User ID",
+          "user_token": "Session token",
+          "api_host": "Server"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the account",
+        "description": "Choose how to sign in. The doorbell, its entities and the options are kept.",
+        "menu_options": {
+          "password": "E-mail and password",
+          "token": "Session token (advanced)"
         }
       },
       "device": {
@@ -22,19 +47,26 @@
       },
       "reauth_confirm": {
         "title": "Sign in again",
-        "description": "The session of {email} is no longer accepted. Enter the password again.",
-        "data": { "password": "Password" }
+        "description": "The session is no longer accepted. Choose how to sign in.",
+        "menu_options": {
+          "password": "E-mail and password",
+          "token": "Session token (advanced)"
+        }
       }
     },
     "error": {
       "cannot_connect": "Failed to connect to the Allo cloud.",
       "invalid_auth": "Sign-in was rejected. Check the e-mail, password and country.",
       "cannot_read_device": "Could not read this device with this account.",
-      "unknown": "Unexpected error."
+      "unknown": "Unexpected error.",
+      "invalid_token": "The session was not accepted. Check the user ID, the token and the server.",
+      "invalid_host": "The server must be a cloudedge360.com address.",
+      "wrong_account": "This account does not list the configured doorbell."
     },
     "abort": {
       "already_configured": "This device is already configured.",
-      "reauth_successful": "Signed in again."
+      "reauth_successful": "Signed in again.",
+      "reconfigure_successful": "The account was updated."
     }
   },
   "options": {

@@ -3,12 +3,37 @@
     "step": {
       "user": {
         "title": "Intelbras Allo",
+        "description": "Escolha como entrar.",
+        "menu_options": {
+          "password": "E-mail e senha",
+          "token": "Token de sessão (avançado)"
+        }
+      },
+      "password": {
+        "title": "Intelbras Allo",
         "description": "Entre com a sua conta do app Allo. A senha é usada apenas para entrar e não é armazenada. A nuvem pode permitir uma sessão por conta: usar uma segunda conta, com a campainha compartilhada, mantém o celular conectado.",
         "data": {
           "email": "E-mail",
           "password": "Senha",
           "country_code": "País (código ISO)",
           "phone_code": "Código telefônico"
+        }
+      },
+      "token": {
+        "title": "Token de sessão",
+        "description": "Para usuários avançados que já têm uma sessão. Os três valores devem ser da mesma sessão. O token dá acesso total à conta: não compartilhe.",
+        "data": {
+          "user_id": "ID do usuário",
+          "user_token": "Token de sessão",
+          "api_host": "Servidor"
+        }
+      },
+      "reconfigure": {
+        "title": "Trocar a conta",
+        "description": "Escolha como entrar. A campainha, as entidades e as opções são mantidas.",
+        "menu_options": {
+          "password": "E-mail e senha",
+          "token": "Token de sessão (avançado)"
         }
       },
       "device": {
@@ -22,19 +47,26 @@
       },
       "reauth_confirm": {
         "title": "Entrar novamente",
-        "description": "A sessão de {email} não é mais aceita. Informe a senha novamente.",
-        "data": { "password": "Senha" }
+        "description": "A sessão não é mais aceita. Escolha como entrar.",
+        "menu_options": {
+          "password": "E-mail e senha",
+          "token": "Token de sessão (avançado)"
+        }
       }
     },
     "error": {
       "cannot_connect": "Falha ao conectar à nuvem Allo.",
       "invalid_auth": "O acesso foi recusado. Confira o e-mail, a senha e o país.",
       "cannot_read_device": "Não foi possível ler este dispositivo com esta conta.",
-      "unknown": "Erro inesperado."
+      "unknown": "Erro inesperado.",
+      "invalid_token": "A sessão não foi aceita. Confira o ID do usuário, o token e o servidor.",
+      "invalid_host": "O servidor deve ser um endereço cloudedge360.com.",
+      "wrong_account": "Esta conta não lista a campainha configurada."
     },
     "abort": {
       "already_configured": "Este dispositivo já está configurado.",
-      "reauth_successful": "Acesso renovado."
+      "reauth_successful": "Acesso renovado.",
+      "reconfigure_successful": "A conta foi atualizada."
     }
   },
   "options": {

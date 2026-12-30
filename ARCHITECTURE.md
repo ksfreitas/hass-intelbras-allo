@@ -27,7 +27,7 @@ Paths are relative to `custom_components/intelbras_allo/`.
 - `binary_sensor.py`: connectivity and relay-enabled sensors, plus capability-gated motion and person sensors that stay on for 30 s.
 - `button.py`: gate button (pulses the relay) and reboot button.
 - `camera.py`: Home Assistant camera; its stream is the local RTSP URL and its still image comes from ffmpeg.
-- `config_flow.py`: config flow (sign-in, device pick, serial fallback, reauth) and options flow (quality, audio, RTSP exposure, port and credentials).
+- `config_flow.py`: config flow (sign-in menu with password or session token, device pick, serial fallback, reconfigure, reauth) and options flow (quality, audio, RTSP exposure, port and credentials).
 - `const.py`: config keys, cloud result codes, DP codes, timings and RTSP defaults.
 - `coordinator.py`: `AlloCoordinator`, which polls the shadow and newest message every 30 s and turns new messages into events.
 - `entity.py`: base entity with the unique id per device and key, and the device info.
@@ -43,17 +43,20 @@ Paths are relative to `custom_components/intelbras_allo/`.
 - `p2p/protocol.py`: 60-byte VVP command packets (start live, stop, heartbeat) with MD5 auth.
 - `p2p/quality.py`: picks the SD and HD VVP stream ids from the device capability.
 - `p2p/stream.py`: `PpcsStream`, one live session with keyframe gate, heartbeat, and silence and idle rules.
-- `tests/`: nine `unittest` modules for API, controls, messages, P2P, push, RTSP, hub, camera and video options.
+- `tests/`: ten `unittest` modules for API, config flow, controls, messages, P2P, push, RTSP, hub, camera and video options.
 
 ## Main Flows
 
 **Sign-in and token**
 
-1. The config flow takes e-mail, password, country code and phone code; `async_login` looks up the account's regional API host, then logs in with the password 3DES-encrypted.
-2. The entry stores the API host, user id, user token, e-mail, country code and phone code; the password is not stored.
-3. Every later call is signed with the user token (HMAC-SHA1), so the password is not sent again.
-4. Device discovery lists the account's devices: one is added at once, several show a picker, and none makes the flow ask for the serial number.
-5. Cloud codes 1002 and 1023 mean the token was rejected: the coordinator raises `ConfigEntryAuthFailed` and Home Assistant starts reauth, which asks for the password again and replaces the token.
+1. Setup, reconfigure and reauthentication start with a menu: e-mail and password, or an existing session (user ID, session token and server).
+2. With a password, `async_login` looks up the account's regional API host, then logs in with the password 3DES-encrypted; the password is not stored.
+3. With a token, the server must be under `cloudedge360.com` (or the one already saved) and the token is probed with the push settings call; no e-mail is stored.
+4. The entry stores the API host, user id, user token and serial number, plus e-mail, country code and phone code after a password sign-in.
+5. Every later call is signed with the user token (HMAC-SHA1), so the password is not sent again.
+6. Device discovery lists the account's devices: one is added at once, several show a picker, and none makes the flow ask for the serial number.
+7. Reconfigure and reauthentication keep the entry, its options and its serial number; the new session must be able to read that doorbell, and an account that lists other devices only is refused.
+8. Cloud codes 1002 and 1023 mean the token was rejected: the coordinator raises `ConfigEntryAuthFailed` and Home Assistant starts reauthentication.
 
 **Polling every 30 s (device properties and newest message)**
 
@@ -89,6 +92,12 @@ Paths are relative to `custom_components/intelbras_allo/`.
 9. Reconnects: the stream ends a session at once when the doorbell closes it (packet 0xF0) or after 8 s without any packet, re-sends START_LIVE after 5 s without video and fails after 15 s; the hub retries with a 2 s backoff doubling to 30 s, reset after a session that delivered frames.
 10. RTSP clients stay connected through a reconnect and resume at the next keyframe, since each new session starts with a keyframe gate.
 11. On unload the RTSP server stops first, then each hub closes.
+
+## reconfigure-and-session-token — 2026-12-30
+
+- The config flow has a reconfigure step, and setup, reconfigure and reauthentication share a menu with two credential steps (password or session token). See [ADR-001](docs/adr/001-reconfigure-and-session-token.md).
+- Entry data keys for e-mail, country and phone code are optional: they exist only after a password sign-in.
+- Cloud errors from the device state read and write carry no request or response text.
 
 ## CodeAdvisor Conventions
 
