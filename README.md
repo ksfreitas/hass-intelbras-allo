@@ -17,6 +17,7 @@ The integration covers what works reliably today. Everything runs over the cloud
 except the camera, which needs the doorbell on your network:
 
 - **Open gate** — pulses the doorbell's relay (the "social" gate output).
+- **Reboot doorbell** — restarts the doorbell. It is offline until it comes back.
 - **Sensors** — Wi-Fi signal, SD card capacity and usage, firmware, IP address.
 - **Diagnostics** — connectivity and whether the relay feature is enabled.
 - **Doorbell ring event** — fires a `ring` event when the doorbell is pressed,
@@ -28,6 +29,8 @@ except the camera, which needs the doorbell on your network:
   only if the doorbell reports person detection.
 - **Last event** — timestamp sensor with the message `type` and `code` as
   attributes.
+- **Night vision** — select for the camera's day/night mode: Automatic, Day or
+  Night. Only on doorbells that declare the day/night mode.
 - **Camera** — the doorbell's live video through a local RTSP server. It shows
   SD (360p) by default, or HD (1080p) if you choose it. It needs the doorbell
   on your network. See [Camera and RTSP](#camera-and-rtsp).
@@ -77,6 +80,7 @@ here.
 | Entity | Type | Notes |
 | --- | --- | --- |
 | Open gate | Button | Pulses the relay to open the gate. The relay is momentary; there is no open/closed feedback. |
+| Reboot doorbell | Button | Restarts the doorbell. It is offline until it comes back. |
 | Doorbell | Event (doorbell), event type `ring` | Fires `ring` when the doorbell is pressed. It comes from the cloud's live notifications (MQTT); the 30-second poll is a fallback. |
 | Wi-Fi signal | Sensor (%) | Signal strength reported by the device. |
 | SD card capacity | Sensor (GB), diagnostic | Total SD size. |
@@ -89,6 +93,7 @@ here.
 | Motion | Binary sensor (motion) | Only on doorbells that report motion detection. On for 30 seconds after a motion or person message. Motion detection must be turned on in the doorbell for these messages to exist. |
 | Person | Binary sensor | Only on doorbells that report person detection. On for 30 seconds after a person message. |
 | Camera | Camera | The doorbell's live video, served by the local RTSP server. Shows SD (360p) by default, or HD (1080p) if you choose it under Camera quality. Created only on doorbells that support the PPCS video channel. See [Camera and RTSP](#camera-and-rtsp). |
+| Night vision | Select (Automatic, Day, Night) | Sets the camera's day/night mode. Only on doorbells that declare the day/night mode. |
 
 The device state is polled every 30 seconds.
 

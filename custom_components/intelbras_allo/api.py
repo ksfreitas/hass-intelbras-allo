@@ -116,6 +116,18 @@ class AlloDevice:
         shape = self._cap("ver") >= 12 and bool(self._cap("pdt") & 1)
         return shape or bool(self._cap("idt") & 2)
 
+    @property
+    def supports_night_vision(self) -> bool:
+        """Night vision mode, from capability "dnm" or its bit mask "dnm2"."""
+        mode = self._cap("dnm")
+        bits = self._cap("dnm2")
+        if bits > 0:
+            # Applied in order, so the last bit that is set wins.
+            for bit, value in ((1, 1), (2, 2), (4, 3)):
+                if bits & bit:
+                    mode = value
+        return mode == 1
+
 
 def _encrypt(cipher: Cipher, data: bytes, block: int) -> str:
     pad = block - len(data) % block

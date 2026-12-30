@@ -66,7 +66,8 @@
   },
   "entity": {
     "button": {
-      "gate": { "name": "Abrir portão" }
+      "gate": { "name": "Abrir portão" },
+      "reboot": { "name": "Reiniciar interfone" }
     },
     "camera": {
       "camera": { "name": "Câmera" }
@@ -90,6 +91,16 @@
         "name": "Campainha",
         "state_attributes": {
           "event_type": { "state": { "ring": "Toque" } }
+        }
+      }
+    },
+    "select": {
+      "night_vision": {
+        "name": "Visão noturna",
+        "state": {
+          "auto": "Automático",
+          "day": "Dia (colorido)",
+          "night": "Noite (preto e branco)"
         }
       }
     }
