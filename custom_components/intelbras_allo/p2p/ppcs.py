@@ -13,6 +13,7 @@ channel 1 carries the media byte stream.
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
 import re
 import socket
@@ -246,15 +247,25 @@ def encrypt_ppcs_packet(data: bytes, key: bytes) -> bytes:
     return bytes(output)
 
 
-def decrypt_ppcs_packet(data: bytes, key: bytes) -> bytes:
-    """Reverse the chained PPCS substitution cipher."""
+@functools.lru_cache(maxsize=8)
+def _decrypt_table(key: bytes) -> bytes:
+    """Map each previous ciphertext byte to the key byte that follows it."""
     state = _cipher_state(key)
-    output = bytearray()
-    previous = 0
-    for value in data:
-        output.append(value ^ _PPCS_TABLE[(previous + state[previous & 3]) & 0xFF])
-        previous = value
-    return bytes(output)
+    return bytes(_PPCS_TABLE[(value + state[value & 3]) & 0xFF] for value in range(256))
+
+
+def decrypt_ppcs_packet(data: bytes, key: bytes) -> bytes:
+    """Reverse the chained PPCS substitution cipher.
+
+    The key byte of each position depends only on the previous ciphertext byte,
+    so the whole packet is done with a table translation and one XOR. A loop in
+    Python was too slow for the HD stream on a Raspberry Pi.
+    """
+    if not data:
+        return b""
+    stream = (b"\x00" + data[:-1]).translate(_decrypt_table(key))
+    mixed = int.from_bytes(data, "big") ^ int.from_bytes(stream, "big")
+    return mixed.to_bytes(len(data), "big")
 
 
 def _packet(packet_type: int, payload: bytes = b"") -> bytes:

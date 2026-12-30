@@ -1,6 +1,7 @@
 """Tests for the legacy PPCS port. They open no sockets and need no camera."""
 
 import json
+import os
 import time
 import unittest
 from unittest import mock
@@ -13,12 +14,14 @@ from custom_components.intelbras_allo.p2p import (
 )
 from custom_components.intelbras_allo.p2p import stream as stream_module
 from custom_components.intelbras_allo.p2p.ppcs import (
+    _PPCS_TABLE,
     PPCS_CLOSE,
     PPCS_MEDIA_HEADER_SIZE,
     PPCS_MEDIA_IFRAME,
     PPCS_MEDIA_MAX_DATA,
     PpcsMediaFrameBuffer,
     PpcsTransport,
+    _cipher_state,
     decrypt_ppcs_packet,
     encrypt_ppcs_packet,
 )
@@ -58,6 +61,24 @@ class TestCipher(unittest.TestCase):
         data = b"\xf1\x00\x00\x00"
         encrypted = encrypt_ppcs_packet(data, KEY)
         self.assertNotEqual(decrypt_ppcs_packet(encrypted, b"another key"), data)
+
+    def test_matches_byte_by_byte_reference(self) -> None:
+        def reference(data: bytes, key: bytes) -> bytes:
+            state = _cipher_state(key)
+            out = bytearray()
+            previous = 0
+            for value in data:
+                out.append(value ^ _PPCS_TABLE[(previous + state[previous & 3]) & 0xFF])
+                previous = value
+            return bytes(out)
+
+        for key in (KEY, bytes(range(1, 33))):
+            for length in (0, 1, 2, 7, 1032):
+                data = os.urandom(length)
+                with self.subTest(key=key, length=length):
+                    self.assertEqual(
+                        decrypt_ppcs_packet(data, key), reference(data, key)
+                    )
 
 
 class TestMediaFrameBuffer(unittest.TestCase):
