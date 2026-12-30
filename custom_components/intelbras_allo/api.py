@@ -205,7 +205,7 @@ async def _request_json(
         async with asyncio.timeout(REQUEST_TIMEOUT):
             async with session.request(method, url, **kwargs) as resp:
                 text = await resp.text()
-    except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+    except (aiohttp.ClientError, TimeoutError) as err:
         raise AlloError(f"Cloud request failed: {type(err).__name__}") from err
     try:
         parsed = json.loads(text)
@@ -535,7 +535,7 @@ class MeariAlloClient:
             async with asyncio.timeout(REQUEST_TIMEOUT):
                 async with self._session.get(url, headers=headers) as resp:
                     text = await resp.text()
-        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+        except (aiohttp.ClientError, TimeoutError) as err:
             raise AlloError(f"Cloud request failed: {err}") from err
         try:
             parsed = json.loads(text)
@@ -564,7 +564,7 @@ class MeariAlloClient:
             async with asyncio.timeout(REQUEST_TIMEOUT):
                 async with self._session.post(url, headers=headers, data=body) as resp:
                     text = await resp.text()
-        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+        except (aiohttp.ClientError, TimeoutError) as err:
             raise AlloError(f"Cloud request failed: {err}") from err
         try:
             parsed = json.loads(text)

@@ -362,10 +362,8 @@ class PpcsTransport:
                 with contextlib.suppress(OSError):
                     self._send(PPCS_CLOSE, b"", self.peer)
         self.peer = None
-        try:
+        with contextlib.suppress(OSError):
             self._sock.close()
-        except OSError:
-            pass
 
     def _send(
         self, packet_type: int, payload: bytes, endpoint: tuple[str, int]

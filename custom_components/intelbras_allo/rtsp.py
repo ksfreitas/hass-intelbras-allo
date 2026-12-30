@@ -659,9 +659,10 @@ class RtspServer:
         if key not in self._sources or index not in allowed:
             return _reply(request.cseq, 404)
         session = conn.session
-        if "session" in request.headers:
-            if session is None or not _session_ok(session, request):
-                return _reply(request.cseq, 454)
+        if "session" in request.headers and (
+            session is None or not _session_ok(session, request)
+        ):
+            return _reply(request.cseq, 454)
         if session is not None:
             if session.media is not None:
                 return _reply(request.cseq, 455)

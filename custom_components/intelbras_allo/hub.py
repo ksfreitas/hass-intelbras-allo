@@ -56,10 +56,9 @@ def _call_in_loop(
     loop: asyncio.AbstractEventLoop, callback: Callable[..., None], *args: Any
 ) -> None:
     """Run a callback on the loop from another thread; a closed loop is ignored."""
-    try:
+    # the loop is closed, so nobody is listening
+    with contextlib.suppress(RuntimeError):
         loop.call_soon_threadsafe(callback, *args)
-    except RuntimeError:  # the loop is closed, so nobody is listening
-        pass
 
 
 def _settle(

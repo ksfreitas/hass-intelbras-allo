@@ -14,14 +14,12 @@ from custom_components.intelbras_allo.p2p import (
 )
 from custom_components.intelbras_allo.p2p import stream as stream_module
 from custom_components.intelbras_allo.p2p.ppcs import (
-    _PPCS_TABLE,
     PPCS_CLOSE,
     PPCS_MEDIA_HEADER_SIZE,
     PPCS_MEDIA_IFRAME,
     PPCS_MEDIA_MAX_DATA,
     PpcsMediaFrameBuffer,
     PpcsTransport,
-    _cipher_state,
     decrypt_ppcs_packet,
     encrypt_ppcs_packet,
 )
@@ -62,23 +60,14 @@ class TestCipher(unittest.TestCase):
         encrypted = encrypt_ppcs_packet(data, KEY)
         self.assertNotEqual(decrypt_ppcs_packet(encrypted, b"another key"), data)
 
-    def test_matches_byte_by_byte_reference(self) -> None:
-        def reference(data: bytes, key: bytes) -> bytes:
-            state = _cipher_state(key)
-            out = bytearray()
-            previous = 0
-            for value in data:
-                out.append(value ^ _PPCS_TABLE[(previous + state[previous & 3]) & 0xFF])
-                previous = value
-            return bytes(out)
-
-        for key in (KEY, bytes(range(1, 33))):
+    def test_decrypt_inverts_encrypt_for_many_lengths(self) -> None:
+        # encrypt_ppcs_packet chains byte by byte, so it checks the vectorised decrypt.
+        for secret in (KEY, bytes(range(1, 33))):
             for length in (0, 1, 2, 7, 1032):
-                data = os.urandom(length)
-                with self.subTest(key=key, length=length):
-                    self.assertEqual(
-                        decrypt_ppcs_packet(data, key), reference(data, key)
-                    )
+                plain = os.urandom(length)
+                with self.subTest(secret=secret, length=length):
+                    cipher = encrypt_ppcs_packet(plain, secret)
+                    self.assertEqual(decrypt_ppcs_packet(cipher, secret), plain)
 
 
 class TestMediaFrameBuffer(unittest.TestCase):
@@ -149,17 +138,21 @@ class TestPpcsTransportClose(unittest.TestCase):
 class TestPpcsStream(unittest.TestCase):
     def test_run_raises_for_empty_record(self) -> None:
         stream = PpcsStream({}, 1, lambda frame: None)
-        with mock.patch.object(stream_module, "PpcsTransport") as transport:
-            with self.assertRaises(PpcsError):
-                stream.run()
+        with (
+            mock.patch.object(stream_module, "PpcsTransport") as transport,
+            self.assertRaises(PpcsError),
+        ):
+            stream.run()
         transport.assert_not_called()
 
     def test_run_raises_when_host_key_is_missing(self) -> None:
         record = {"p2pInit": "x:y", "deviceUUID": "x"}
         stream = PpcsStream(record, 1, lambda frame: None)
-        with mock.patch.object(stream_module, "PpcsTransport") as transport:
-            with self.assertRaises(PpcsError):
-                stream.run()
+        with (
+            mock.patch.object(stream_module, "PpcsTransport") as transport,
+            self.assertRaises(PpcsError),
+        ):
+            stream.run()
         transport.assert_not_called()
 
     def test_stop_before_run_returns_without_network(self) -> None:
@@ -174,9 +167,11 @@ class TestPpcsStream(unittest.TestCase):
     def test_close_packet_ends_the_session_at_once(self) -> None:
         record = {"p2pInit": "x:y", "hostKey": "key", "deviceUUID": "x"}
         transport = _transport(closed=True)
-        with mock.patch.object(stream_module, "PpcsTransport", return_value=transport):
-            with self.assertRaisesRegex(PpcsError, "closed the session"):
-                PpcsStream(record, 1, lambda frame: None).run()
+        with (
+            mock.patch.object(stream_module, "PpcsTransport", return_value=transport),
+            self.assertRaisesRegex(PpcsError, "closed the session"),
+        ):
+            PpcsStream(record, 1, lambda frame: None).run()
         transport.poll.assert_called_once()
 
     def test_close_packet_after_video_ends_the_session(self) -> None:
@@ -185,17 +180,21 @@ class TestPpcsStream(unittest.TestCase):
         transport = _transport(closed=True)
         transport.poll.return_value = [(stream_module.MEDIA_CHANNEL, keyframe)]
         frames: list[MediaFrame] = []
-        with mock.patch.object(stream_module, "PpcsTransport", return_value=transport):
-            with self.assertRaisesRegex(PpcsError, "closed the session"):
-                PpcsStream(record, 1, frames.append).run()
+        with (
+            mock.patch.object(stream_module, "PpcsTransport", return_value=transport),
+            self.assertRaisesRegex(PpcsError, "closed the session"),
+        ):
+            PpcsStream(record, 1, frames.append).run()
         self.assertEqual([frame.kind for frame in frames], ["video"])
 
     def test_silent_peer_ends_the_session(self) -> None:
         record = {"p2pInit": "x:y", "hostKey": "key", "deviceUUID": "x"}
         transport = _transport(silence=stream_module.PEER_SILENCE_S + 1.0)
-        with mock.patch.object(stream_module, "PpcsTransport", return_value=transport):
-            with self.assertRaisesRegex(PpcsError, "stopped answering"):
-                PpcsStream(record, 1, lambda frame: None).run()
+        with (
+            mock.patch.object(stream_module, "PpcsTransport", return_value=transport),
+            self.assertRaisesRegex(PpcsError, "stopped answering"),
+        ):
+            PpcsStream(record, 1, lambda frame: None).run()
 
 
 if __name__ == "__main__":

@@ -4,7 +4,9 @@ import unittest
 
 import voluptuous as vol
 
+# noinspection PyProtectedMember
 from custom_components.intelbras_allo import _stream_url
+# noinspection PyProtectedMember
 from custom_components.intelbras_allo.config_flow import _video_schema
 from custom_components.intelbras_allo.const import (
     CONF_CAMERA_AUDIO,
