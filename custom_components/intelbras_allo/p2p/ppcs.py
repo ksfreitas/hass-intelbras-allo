@@ -12,6 +12,7 @@ channel 1 carries the media byte stream.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import socket
@@ -27,6 +28,8 @@ PPCS_CHANNEL_CHUNK = 1024
 PPCS_PUNCH_RADIUS = 3
 PPCS_RETRANSMIT_S = 0.05
 PPCS_KEEPALIVE_S = 2.0
+# Packet type with which the peer ends the session.
+PPCS_CLOSE = 0xF0
 PPCS_MEDIA_HEADER_SIZE = 32
 PPCS_MEDIA_MAX_DATA = 8 * 1024 * 1024
 PPCS_MEDIA_IFRAME = 0xF0
@@ -327,6 +330,10 @@ class PpcsTransport:
         self._sock.bind(("0.0.0.0", 0))
         self._sock.settimeout(0.1)
         self.peer: tuple[str, int] | None = None
+        # Set when the peer ends the session with PPCS_CLOSE.
+        self.closed_by_peer = False
+        # time.monotonic() of the last packet from the confirmed peer.
+        self.last_heard = 0.0
         self._send_sequence = [0] * 8
         self._recv_sequence = [0] * 8
         self._recv_pending: list[dict[int, bytes]] = [{} for _ in range(8)]
@@ -334,7 +341,16 @@ class PpcsTransport:
         self._next_keepalive = 0.0
 
     def close(self) -> None:
-        """Close the UDP socket. Safe to call more than once."""
+        """Tell the peer the session is over, then close the UDP socket.
+
+        Safe to call more than once: the peer is cleared on the first call.
+        """
+        if self.peer is not None and not self.closed_by_peer:
+            # UDP can lose a packet, so the close is sent three times.
+            for _ in range(3):
+                with contextlib.suppress(OSError):
+                    self._send(PPCS_CLOSE, b"", self.peer)
+        self.peer = None
         try:
             self._sock.close()
         except OSError:
@@ -438,6 +454,7 @@ class PpcsTransport:
 
             self.peer = endpoint
             self._next_keepalive = time.monotonic()
+            self.last_heard = time.monotonic()
             _LOGGER.debug("PPCS direct peer confirmed: %s:%d", *endpoint)
             return endpoint
 
@@ -511,6 +528,8 @@ class PpcsTransport:
             if channel < len(self._recv_sequence):
                 ordered = self._accept_data(channel, sequence, payload[4:])
                 return ordered, (channel, sequence)
+        elif packet_type == PPCS_CLOSE:
+            self.closed_by_peer = True
         return [], None
 
     def poll(self, timeout_s: float = 0.1) -> list[tuple[int, bytes]]:
@@ -542,6 +561,7 @@ class PpcsTransport:
                     break
                 packet_type, payload, endpoint = received
                 if endpoint == self.peer:
+                    self.last_heard = time.monotonic()
                     channel_data, acknowledgement = self._handle_peer_packet(
                         packet_type,
                         payload,

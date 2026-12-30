@@ -15,7 +15,7 @@ import logging
 import threading
 from typing import Any
 
-from .p2p import MediaFrame, PpcsStream, stream_ids
+from .p2p import MediaFrame, PpcsError, PpcsStream, stream_ids
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -199,7 +199,8 @@ class AlloStreamHub:
 
         A session that ends while subscribers remain is retried after a backoff
         that doubles up to RECONNECT_MAX_SECONDS. A session that delivered video
-        resets the backoff. Errors are logged by class name only, never by message.
+        resets the backoff. A PpcsError is logged with its message, which never
+        holds a secret; any other error is logged by class name only.
         """
         delay = RECONNECT_MIN_SECONDS
         while self._subscribers and not self._closed:
@@ -209,10 +210,15 @@ class AlloStreamHub:
             except Exception as err:  # noqa: BLE001 - the runner must not die
                 error = err
             if error is not None:
+                # A PpcsError message says why the stream ended, and holds no secret.
+                if isinstance(error, PpcsError):
+                    reason = str(error)
+                else:
+                    reason = type(error).__name__
                 _LOGGER.warning(
                     "The %s video stream stopped: %s",
                     self._quality,
-                    type(error).__name__,
+                    reason,
                 )
             if not self._subscribers or self._closed:
                 break

@@ -11,7 +11,7 @@ from custom_components.intelbras_allo.hub import (
     SUBSCRIBER_QUEUE_SIZE,
     AlloStreamHub,
 )
-from custom_components.intelbras_allo.p2p import MediaFrame
+from custom_components.intelbras_allo.p2p import MediaFrame, PpcsError
 
 HUB_MODULE = "custom_components.intelbras_allo.hub"
 RECORD: dict[str, Any] = {"deviceP2P": "ppcs"}
@@ -37,6 +37,7 @@ class FakePpcsStream:
 
     script: list[MediaFrame] = []
     created: list["FakePpcsStream"] = []
+    error: BaseException | None = None
 
     def __init__(
         self,
@@ -54,6 +55,8 @@ class FakePpcsStream:
     def run(self) -> None:
         for frame in self._script:
             self._on_frame(frame)
+        if FakePpcsStream.error is not None:
+            raise FakePpcsStream.error
         self._stop.wait(5)
         self.stopped.set()
 
@@ -79,6 +82,7 @@ class TestAlloStreamHub(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         FakePpcsStream.script = []
         FakePpcsStream.created = []
+        FakePpcsStream.error = None
         self.get_record = AsyncMock(return_value=RECORD)
         for target, replacement in (
             (f"{HUB_MODULE}.PpcsStream", FakePpcsStream),
@@ -210,6 +214,25 @@ class TestAlloStreamHub(unittest.IsolatedAsyncioTestCase):
         assert frame is not None
         self.assertEqual(frame.timestamp_ms, 9000)
         self.assertEqual(len(FakePpcsStream.created), 2)
+
+    async def test_hub_logs_the_ppcs_error_message(self) -> None:
+        FakePpcsStream.error = PpcsError("PPCS camera closed the session")
+        hub = self.make_hub()
+        with self.assertLogs(HUB_MODULE, "WARNING") as logs:
+            queue = await hub.subscribe()
+            await wait_until(lambda: len(logs.records) > 0)
+        hub.unsubscribe(queue)
+        self.assertIn("PPCS camera closed the session", logs.output[0])
+
+    async def test_hub_logs_only_the_class_name_of_other_errors(self) -> None:
+        FakePpcsStream.error = ValueError("hostKey=secret-value")
+        hub = self.make_hub()
+        with self.assertLogs(HUB_MODULE, "WARNING") as logs:
+            queue = await hub.subscribe()
+            await wait_until(lambda: len(logs.records) > 0)
+        hub.unsubscribe(queue)
+        self.assertIn("ValueError", logs.output[0])
+        self.assertNotIn("secret-value", logs.output[0])
 
 
 if __name__ == "__main__":

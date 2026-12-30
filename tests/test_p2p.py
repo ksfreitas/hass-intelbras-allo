@@ -1,15 +1,24 @@
 """Tests for the legacy PPCS port. They open no sockets and need no camera."""
 
 import json
+import time
 import unittest
 from unittest import mock
 
-from custom_components.intelbras_allo.p2p import PpcsError, PpcsStream, stream_ids
+from custom_components.intelbras_allo.p2p import (
+    MediaFrame,
+    PpcsError,
+    PpcsStream,
+    stream_ids,
+)
 from custom_components.intelbras_allo.p2p import stream as stream_module
 from custom_components.intelbras_allo.p2p.ppcs import (
+    PPCS_CLOSE,
     PPCS_MEDIA_HEADER_SIZE,
+    PPCS_MEDIA_IFRAME,
     PPCS_MEDIA_MAX_DATA,
     PpcsMediaFrameBuffer,
+    PpcsTransport,
     decrypt_ppcs_packet,
     encrypt_ppcs_packet,
 )
@@ -26,6 +35,16 @@ def _media_record(
     header[20:24] = timestamp_ms.to_bytes(4, "little")
     header[28:32] = len(payload).to_bytes(4, "little")
     return bytes(header) + payload
+
+
+def _transport(*, closed: bool = False, silence: float = 0.0) -> mock.MagicMock:
+    """Return a PpcsTransport stand-in with a confirmed peer, silent for a while."""
+    transport = mock.MagicMock()
+    transport.connect.return_value = ("192.0.2.10", 32100)
+    transport.poll.return_value = []
+    transport.closed_by_peer = closed
+    transport.last_heard = time.monotonic() - silence
+    return transport
 
 
 class TestCipher(unittest.TestCase):
@@ -85,6 +104,27 @@ class TestStreamIds(unittest.TestCase):
         self.assertEqual(stream_ids(record), {"sd": 100, "hd": 102})
 
 
+class TestPpcsTransportClose(unittest.TestCase):
+    def test_close_sends_close_packet_three_times_only_once(self) -> None:
+        peer = ("192.0.2.10", 32100)
+        transport = object.__new__(PpcsTransport)
+        transport.peer = peer
+        transport.closed_by_peer = False
+        transport._sock = mock.MagicMock()
+        with mock.patch.object(transport, "_send") as send:
+            transport.close()
+            transport.close()
+        self.assertEqual(send.call_args_list, [mock.call(PPCS_CLOSE, b"", peer)] * 3)
+
+        transport = object.__new__(PpcsTransport)
+        transport.peer = peer
+        transport.closed_by_peer = True
+        transport._sock = mock.MagicMock()
+        with mock.patch.object(transport, "_send") as send:
+            transport.close()
+        send.assert_not_called()
+
+
 class TestPpcsStream(unittest.TestCase):
     def test_run_raises_for_empty_record(self) -> None:
         stream = PpcsStream({}, 1, lambda frame: None)
@@ -109,6 +149,32 @@ class TestPpcsStream(unittest.TestCase):
         with mock.patch.object(stream_module, "PpcsTransport") as transport:
             stream.run()
         transport.assert_not_called()
+
+    def test_close_packet_ends_the_session_at_once(self) -> None:
+        record = {"p2pInit": "x:y", "hostKey": "key", "deviceUUID": "x"}
+        transport = _transport(closed=True)
+        with mock.patch.object(stream_module, "PpcsTransport", return_value=transport):
+            with self.assertRaisesRegex(PpcsError, "closed the session"):
+                PpcsStream(record, 1, lambda frame: None).run()
+        transport.poll.assert_called_once()
+
+    def test_close_packet_after_video_ends_the_session(self) -> None:
+        record = {"p2pInit": "x:y", "hostKey": "key", "deviceUUID": "x"}
+        keyframe = _media_record(PPCS_MEDIA_IFRAME, 1, 0, b"\x00\x00\x00\x01\x65abc")
+        transport = _transport(closed=True)
+        transport.poll.return_value = [(stream_module.MEDIA_CHANNEL, keyframe)]
+        frames: list[MediaFrame] = []
+        with mock.patch.object(stream_module, "PpcsTransport", return_value=transport):
+            with self.assertRaisesRegex(PpcsError, "closed the session"):
+                PpcsStream(record, 1, frames.append).run()
+        self.assertEqual([frame.kind for frame in frames], ["video"])
+
+    def test_silent_peer_ends_the_session(self) -> None:
+        record = {"p2pInit": "x:y", "hostKey": "key", "deviceUUID": "x"}
+        transport = _transport(silence=stream_module.PEER_SILENCE_S + 1.0)
+        with mock.patch.object(stream_module, "PpcsTransport", return_value=transport):
+            with self.assertRaisesRegex(PpcsError, "stopped answering"):
+                PpcsStream(record, 1, lambda frame: None).run()
 
 
 if __name__ == "__main__":

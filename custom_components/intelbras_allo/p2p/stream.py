@@ -44,7 +44,10 @@ WAKE_RETRY_S = 4.0
 HEARTBEAT_S = 10.0
 KEEPALIVE_S = 30.0
 IDLE_RETRY_S = 5.0
-IDLE_RECONNECT_S = 40.0
+IDLE_RECONNECT_S = 15.0
+# The transport pings every 2 s and the camera answers, so this long without any
+# packet means the session is gone.
+PEER_SILENCE_S = 8.0
 POLL_S = 0.1
 _NAL_IDR = 5
 _START_CODE = re.compile(rb"\x00{2,3}\x01")
@@ -77,9 +80,10 @@ class PpcsStream:
         """Connect, start the live stream and deliver frames until stopped.
 
         Returns normally after stop(). Raises PpcsError if the record lacks what
-        PPCS needs, the camera cannot be reached, the connection is lost, or
-        the camera sends no video or goes idle. on_frame is called from this
-        thread. Video starts at the first recovery keyframe.
+        PPCS needs, the camera cannot be reached, the connection is lost, the
+        camera closes the session or stops answering, or the camera sends no
+        video or goes idle. on_frame is called from this thread. Video starts at
+        the first recovery keyframe.
         """
         if self._stop_event.is_set():
             return
@@ -213,7 +217,11 @@ class _Session:
                 if channel == MEDIA_CHANNEL:
                     for record in self._media.feed(data):
                         self._handle_media(record)
+            if self._transport.closed_by_peer:
+                raise PpcsError("PPCS camera closed the session")
             now = time.monotonic()
+            if now - self._transport.last_heard > PEER_SILENCE_S:
+                raise PpcsError("PPCS camera stopped answering")
             if self._live_started and now >= self._next_heartbeat:
                 self._send(VVP_CMD_HEARTBEAT)
                 self._next_heartbeat = now + HEARTBEAT_S
