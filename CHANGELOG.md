@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.12.1 - 2026-12-31
+### Fixed
+- A video session that receives video but no keyframe is now restarted after 30 seconds. Such a session showed no picture and reported no error, so the camera and its thumbnail stayed frozen.
+
 ## 0.12.0 - 2026-12-30
 ### Changed
 - The camera thumbnail is refreshed every 10 seconds, also with no screen open. Before, it was only refreshed while something asked for it, so a screen could start with an old picture.

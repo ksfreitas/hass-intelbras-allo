@@ -45,6 +45,9 @@ HEARTBEAT_S = 10.0
 KEEPALIVE_S = 30.0
 IDLE_RETRY_S = 5.0
 IDLE_RECONNECT_S = 15.0
+# Keyframes come every 2 s in HD and every 5 s in SD. Video this long without one
+# can never be shown, so the session is stuck.
+KEYFRAME_TIMEOUT_S = 30.0
 # The transport pings every 2 s and the camera answers, so this long without any
 # packet means the session is gone.
 PEER_SILENCE_S = 8.0
@@ -82,8 +85,8 @@ class PpcsStream:
         Returns normally after stop(). Raises PpcsError if the record lacks what
         PPCS needs, the camera cannot be reached, the connection is lost, the
         camera closes the session or stops answering, or the camera sends no
-        video or goes idle. on_frame is called from this thread. Video starts at
-        the first recovery keyframe.
+        video, goes idle, or sends video without keyframes. on_frame is called from
+        this thread. Video starts at the first recovery keyframe.
         """
         if self._stop_event.is_set():
             return
@@ -201,6 +204,8 @@ class _Session:
         self._last_start_live = 0.0
         self._last_idle_start_live = 0.0
         self._last_video: float | None = None
+        # Time of the last recovery keyframe, or of the first video before one.
+        self._keyframe_seen = 0.0
         self._gate = _KeyframeGate()
         self._media = PpcsMediaFrameBuffer()
 
@@ -243,6 +248,9 @@ class _Session:
                 self._gate.require_keyframe()
             if silence >= IDLE_RECONNECT_S:
                 raise PpcsError(f"PPCS camera video idle for {silence:.1f}s")
+            waited = now - self._keyframe_seen
+            if waited >= KEYFRAME_TIMEOUT_S:
+                raise PpcsError(f"PPCS camera sent no keyframe for {waited:.1f}s")
             if now - self._last_start_live >= KEEPALIVE_S:
                 # The camera keeps the sequence going, so video is not held back
                 # here: waiting for the next keyframe froze the picture.
@@ -262,10 +270,13 @@ class _Session:
             return
         if record.frame_type not in (PPCS_MEDIA_IFRAME, PPCS_MEDIA_PFRAME):
             return
-        # Any video from the camera counts as live, even if the gate drops it.
-        self._last_video = time.monotonic()
         idr = _has_idr(record.payload)
         recovery = record.frame_type == PPCS_MEDIA_IFRAME and idr
+        now = time.monotonic()
+        if recovery or self._last_video is None:
+            self._keyframe_seen = now
+        # Any video from the camera counts as live, even if the gate drops it.
+        self._last_video = now
         if self._gate.should_drop(record.sequence, recovery=recovery):
             return
         self._on_frame(

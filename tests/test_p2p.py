@@ -18,6 +18,7 @@ from custom_components.intelbras_allo.p2p.ppcs import (
     PPCS_MEDIA_HEADER_SIZE,
     PPCS_MEDIA_IFRAME,
     PPCS_MEDIA_MAX_DATA,
+    PPCS_MEDIA_PFRAME,
     PpcsMediaFrameBuffer,
     PpcsTransport,
     decrypt_ppcs_packet,
@@ -195,6 +196,44 @@ class TestPpcsStream(unittest.TestCase):
             self.assertRaisesRegex(PpcsError, "stopped answering"),
         ):
             PpcsStream(record, 1, lambda frame: None).run()
+
+    def test_video_without_keyframes_ends_the_session(self) -> None:
+        record = {"p2pInit": "x:y", "hostKey": "key", "deviceUUID": "x"}
+        pframe = _media_record(PPCS_MEDIA_PFRAME, 1, 0, b"\x00\x00\x00\x01\x41abc")
+        transport = _transport()
+        transport.poll.return_value = [(stream_module.MEDIA_CHANNEL, pframe)]
+        frames: list[MediaFrame] = []
+        with (
+            mock.patch.object(stream_module, "PpcsTransport", return_value=transport),
+            mock.patch.object(stream_module, "KEYFRAME_TIMEOUT_S", 0.05),
+            self.assertRaisesRegex(PpcsError, "no keyframe"),
+        ):
+            PpcsStream(record, 1, frames.append).run()
+        self.assertEqual(frames, [])
+
+    def test_keyframes_keep_the_session_alive(self) -> None:
+        record = {"p2pInit": "x:y", "hostKey": "key", "deviceUUID": "x"}
+        keyframe = _media_record(PPCS_MEDIA_IFRAME, 1, 0, b"\x00\x00\x00\x01\x65abc")
+        transport = _transport()
+        polls = 0
+
+        def poll(_timeout: float) -> list[tuple[int, bytes]]:
+            nonlocal polls
+            time.sleep(0.02)
+            polls += 1
+            if polls >= 20:
+                transport.closed_by_peer = True
+            return [(stream_module.MEDIA_CHANNEL, keyframe)]
+
+        transport.poll.side_effect = poll
+        frames: list[MediaFrame] = []
+        with (
+            mock.patch.object(stream_module, "PpcsTransport", return_value=transport),
+            mock.patch.object(stream_module, "KEYFRAME_TIMEOUT_S", 0.2),
+            self.assertRaisesRegex(PpcsError, "closed the session"),
+        ):
+            PpcsStream(record, 1, frames.append).run()
+        self.assertEqual(len(frames), 20)
 
 
 if __name__ == "__main__":
