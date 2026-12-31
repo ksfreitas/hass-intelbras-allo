@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta
 import logging
 import time
 
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.ffmpeg import async_get_image
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_track_time_interval
 
 from . import AlloConfigEntry
 from .const import DOMAIN
@@ -18,8 +20,12 @@ from .entity import AlloEntity
 
 _LOGGER = logging.getLogger(__name__)
 
-# A cached still older than this is refreshed in the background.
-THUMBNAIL_MAX_AGE_SECONDS = 10
+# The still is grabbed this often, with or without anyone watching. The hub keeps
+# an idle upstream longer than this, so the doorbell session survives from one grab
+# to the next.
+THUMBNAIL_INTERVAL_SECONDS = 10
+# The longest wait between two grabs while the doorbell does not answer.
+THUMBNAIL_MAX_RETRY_SECONDS = 60
 
 
 async def async_setup_entry(
@@ -46,11 +52,20 @@ class AlloCamera(AlloEntity, Camera):
         self._image: bytes | None = None
         self._image_time = 0.0
         self._refresh_task: asyncio.Task[bytes | None] | None = None
+        self._failures = 0
+        self._ticks_to_skip = 0
 
     async def async_added_to_hass(self) -> None:
-        """Start the first grab so the picture is ready before anyone asks."""
+        """Grab the first still and keep it fresh from then on."""
         await super().async_added_to_hass()
         self._start_refresh()
+        self.async_on_remove(
+            async_track_time_interval(
+                self.hass,
+                self._async_tick,
+                timedelta(seconds=THUMBNAIL_INTERVAL_SECONDS),
+            )
+        )
         self.async_on_remove(self._cancel_refresh)
 
     async def stream_source(self) -> str | None:
@@ -64,10 +79,18 @@ class AlloCamera(AlloEntity, Camera):
         if self._image is None:
             # Shield the grab so a cancelled request does not cancel it for others.
             return await asyncio.shield(self._start_refresh())
-        if time.monotonic() - self._image_time > THUMBNAIL_MAX_AGE_SECONDS:
+        if time.monotonic() - self._image_time > THUMBNAIL_INTERVAL_SECONDS:
             # Serve the stale still now; the refresh replaces it when it lands.
             self._start_refresh()
         return self._image
+
+    @callback
+    def _async_tick(self, _now: datetime) -> None:
+        """Grab a new still, unless a failed grab asked to wait."""
+        if self._ticks_to_skip:
+            self._ticks_to_skip -= 1
+            return
+        self._start_refresh()
 
     def _start_refresh(self) -> asyncio.Task[bytes | None]:
         """Return the running grab, or start one so concurrent requests share it."""
@@ -98,9 +121,22 @@ class AlloCamera(AlloEntity, Camera):
         except Exception as err:  # noqa: BLE001 - any failure means no picture
             # The URL holds the password, so log only the exception class.
             _LOGGER.debug("Thumbnail grab failed: %s", type(err).__name__)
+            self._grab_failed()
             return None
         if not image:
+            self._grab_failed()
             return None
         self._image = image
         self._image_time = time.monotonic()
+        self._failures = 0
+        self._ticks_to_skip = 0
         return image
+
+    def _grab_failed(self) -> None:
+        """Wait 20 s, 40 s and then 60 s, as each failed grab costs an ffmpeg run."""
+        # Three failures already reach the longest wait.
+        self._failures = min(self._failures + 1, 3)
+        delay = min(
+            THUMBNAIL_INTERVAL_SECONDS * 2**self._failures, THUMBNAIL_MAX_RETRY_SECONDS
+        )
+        self._ticks_to_skip = delay // THUMBNAIL_INTERVAL_SECONDS - 1

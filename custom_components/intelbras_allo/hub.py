@@ -93,7 +93,9 @@ class AlloStreamHub:
         self,
         get_record: Callable[[], Awaitable[Mapping[str, Any] | None]],
         quality: str,
-        idle_seconds: float = 10.0,
+        # The upstream must stay longer than the 10 s interval of the camera
+        # thumbnail, or it would reconnect between two grabs.
+        idle_seconds: float = 30.0,
     ) -> None:
         self._get_record = get_record
         self._quality = quality

@@ -84,11 +84,11 @@ Paths are relative to `custom_components/intelbras_allo/`.
 1. Setup starts video only when the device record says `deviceP2P` is `ppcs`; two `AlloStreamHub`s are created, for `hd` and `sd`.
 2. A hub's upstream fetches the device record on each connect, takes the VVP stream id of its quality, and runs one `PpcsStream` on a daemon thread.
 3. `PpcsStream` finds the doorbell over PPCS (rendezvous roots, UDP hole punching, peer confirmation), sends VVP START_LIVE on control channel 0 and reads media from channel 1.
-4. One upstream per quality is shared by all clients: it runs only while there are subscribers and stops 10 s after the last one leaves.
+4. One upstream per quality is shared by all clients: it runs only while there are subscribers and stops 30 s after the last one leaves.
 5. A new subscriber gets the cached keyframe at once, then video from the next keyframe; a subscriber whose queue fills is drained and resumes at a keyframe.
 6. The RTSP server serves `/hd` and `/sd`; each PLAY is one subscriber, and DESCRIBE waits up to 10 s for the SPS and PPS.
 7. By default RTSP binds to 127.0.0.1 on an ephemeral port with no credentials; if the user exposes it with a username and password, it binds 0.0.0.0 on the chosen port (default 8654) with Digest auth, and it falls back to loopback when credentials are missing or the port is taken.
-8. The camera entity is added only when the stream started at setup; its source is `rtsp://127.0.0.1:<port>/<quality>`, with credentials in the URL only when exposed, and its still image is grabbed by ffmpeg from the same URL.
+8. The camera entity is added only when the stream started at setup; its source is `rtsp://127.0.0.1:<port>/<quality>`, with credentials in the URL only when exposed, and its still image is grabbed by ffmpeg from the same URL by a 10 s timer, which backs off up to 60 s on failures.
 9. Reconnects: the stream ends a session at once when the doorbell closes it (packet 0xF0) or after 8 s without any packet, re-sends START_LIVE after 5 s without video and fails after 15 s; the hub retries with a 2 s backoff doubling to 30 s, reset after a session that delivered frames.
 10. RTSP clients stay connected through a reconnect and resume at the next keyframe, since each new session starts with a keyframe gate.
 11. On unload the RTSP server stops first, then each hub closes.

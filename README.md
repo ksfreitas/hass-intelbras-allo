@@ -127,6 +127,11 @@ The cloud is still needed to find the doorbell.
 The camera works without any setting. Then the RTSP server listens on this
 machine only, for Home Assistant alone.
 
+The thumbnail of the camera is refreshed every 10 seconds, also with no screen
+open. This keeps the video session with the doorbell open all the time, with
+its network traffic, for as long as the camera entity is enabled; disable the
+entity if you do not want that.
+
 The camera shows SD (360p) by default. To show HD (1080p) instead, go to
 **Settings > Devices & services > Intelbras Allo**, then **Configure**, and set
 **Camera quality** under **Live video** to **HD (1080p)**. This option only

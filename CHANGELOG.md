@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.12.0 - 2026-12-30
+### Changed
+- The camera thumbnail is refreshed every 10 seconds, also with no screen open. Before, it was only refreshed while something asked for it, so a screen could start with an old picture.
+- The video session with the doorbell stays open while the camera entity is enabled, and stops 30 seconds after its last user.
+
 ## 0.11.0 - 2026-12-30
 ### Added
 - Reconfigure: change the password or the account of an entry without removing the integration.
